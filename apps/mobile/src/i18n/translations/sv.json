@@ -1,4 +1,7 @@
 {
+  "c4d2157f9634d10a": "Väck vid aktivitet i en PR",
+  "61dc203f4f5663fa": "Väck en snoozad tråd när en länkad pull request ändras, till exempel vid nya kommentarer, incheckningar, granskningar eller kontrollresultat.",
+  "487cb8e319034ca3": "Snooza",
   "50b334d6f70f8d11": "Originalljud",
   "e5b62c3f63ffccc9": "Bifoga inspelningen utan att transkribera den när modellen stöder ljud.",
   "a412efdadf33bfca": "Den här modellen stöder ljud. Du kan aktivera originalljud i röstinställningarna.",

@@ -205,6 +205,7 @@ export function AutoSettleSettingsRows(props: {
     patch: Partial<AutoSettleSettings> & {
       autoResumeLimitedThreads?: boolean;
       snoozeLimitedThreads?: boolean;
+      wakeOnPullRequestActivity?: boolean;
     },
   ) => props.write(patch);
 
@@ -229,6 +230,18 @@ export function AutoSettleSettingsRows(props: {
 
   return (
     <View className="gap-6">
+      {!projectSelected ? (
+        <SettingsSection title={gt`Snooze`}>
+          <SettingsSwitchRow
+            icon="arrow.triangle.branch"
+            label={gt`Wake on PR activity`}
+            subtitle={gt`Wake a snoozed thread when a linked pull request changes, including new comments, commits, reviews, or check results.`}
+            value={uniformMobileSetting(displayTargets, "wakeOnPullRequestActivity")}
+            disabled={disabledFor("wakeOnPullRequestActivity")}
+            onValueChange={(value) => writeToAll({ wakeOnPullRequestActivity: value })}
+          />
+        </SettingsSection>
+      ) : null}
       {!projectSelected ? (
         <SettingsSection title={gt`Usage limits`}>
           <SettingsSwitchRow

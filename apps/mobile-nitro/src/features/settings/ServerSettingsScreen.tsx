@@ -725,6 +725,19 @@ export function ServerSettingsScreen() {
               )}
             </GroupedSection>
             {!projectSelected && autoSettleRef !== null ? (
+              <GroupedSection title={m(msg("Snooze"))}>
+                {toggle(
+                  "wakeOnPullRequestActivity",
+                  m(msg("Wake on PR activity")),
+                  m(
+                    msg(
+                      "Wake a snoozed thread when a linked pull request changes, including new comments, commits, reviews, or check results.",
+                    ),
+                  ),
+                )}
+              </GroupedSection>
+            ) : null}
+            {!projectSelected && autoSettleRef !== null ? (
               <GroupedSection title={m(msg("Usage limits"))}>
                 {toggle(
                   "autoResumeLimitedThreads",

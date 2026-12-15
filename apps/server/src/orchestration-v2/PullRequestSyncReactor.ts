@@ -15,6 +15,7 @@ import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import {
   threadPullRequestKeyOf,
   normalizeThreadPullRequestKey,
+  samePullRequestDetails,
   threadPullRequestKeysEqual,
   visibleThreadPullRequests,
 } from "../sourceControl/threadPullRequests.ts";
@@ -359,11 +360,20 @@ function hostUrlFor(link: ThreadPullRequestLink, summary: PullRequestSummary): s
     : null;
 }
 
+function autoMergeFields(summary: PullRequestSummary | ThreadPullRequestSnapshot) {
+  return {
+    ...(summary.autoMergeEnabled && { autoMergeEnabled: true }),
+    ...(summary.autoMergeMethod !== undefined && { autoMergeMethod: summary.autoMergeMethod }),
+    ...(summary.mergeQueue !== undefined && { mergeQueue: summary.mergeQueue }),
+  };
+}
+
 function snapshotFieldsOf(summary: PullRequestSummary): SnapshotFields {
   return {
     state: summary.state,
     title: summary.title,
     headBranch: summary.headBranch,
+    ...(summary.headSha !== undefined && { headSha: summary.headSha }),
     baseBranch: summary.baseBranch,
     isDraft: summary.isDraft ?? false,
     updatedAt: summary.updatedAt,
@@ -377,24 +387,40 @@ function snapshotFieldsOf(summary: PullRequestSummary): SnapshotFields {
     ...(summary.checksState === undefined ? {} : { checksState: summary.checksState }),
     ...(summary.mergeability === undefined ? {} : { mergeability: summary.mergeability }),
     ...(summary.rebaseRequired === undefined ? {} : { rebaseRequired: summary.rebaseRequired }),
+    ...autoMergeFields(summary),
   };
 }
 
-// GitHub briefly returns unknown after base pushes; other hosts may mean a lasting condition.
-function withKnownMergeability(
+function withKnownFields(
   previous: ThreadPullRequestSnapshot | null,
-  fields: SnapshotFields,
-  provider: PullRequestSummary["provider"],
+  current: SnapshotFields,
+  summary: PullRequestSummary,
 ): SnapshotFields {
+  if (!previous || current.state !== "open" || previous.state !== "open") return current;
+  let fields = current;
+  // Some summary reads omit auto-merge entirely. Only a host verdict can clear the queue.
   if (
-    provider !== "github" ||
-    fields.state !== "open" ||
-    fields.mergeability !== "unknown" ||
-    previous?.updatedAt !== fields.updatedAt
-  )
-    return fields;
-  const known = previous?.state === "open" ? previous.mergeability : undefined;
-  return known === undefined || known === "unknown" ? fields : { ...fields, mergeability: known };
+    summary.autoMergeEnabled === undefined &&
+    summary.autoMergeMethod === undefined &&
+    summary.mergeQueue === undefined &&
+    (previous.autoMergeEnabled || previous.mergeQueue || previous.autoMergeMethod)
+  ) {
+    fields = { ...fields, ...autoMergeFields(previous) };
+  }
+  if (previous.headSha !== undefined && fields.headSha === undefined) {
+    fields = { ...fields, headSha: previous.headSha };
+  }
+  // GitHub briefly returns unknown after base pushes; other hosts may mean a lasting condition.
+  if (
+    summary.provider === "github" &&
+    fields.mergeability === "unknown" &&
+    previous.updatedAt === fields.updatedAt &&
+    previous.mergeability !== undefined &&
+    previous.mergeability !== "unknown"
+  ) {
+    fields = { ...fields, mergeability: previous.mergeability };
+  }
+  return fields;
 }
 
 // Rotating ghe.com avatar tokens should not make otherwise identical snapshots differ.
@@ -410,23 +436,10 @@ function avatarIdentity(avatarUrl: string | null | undefined): string | null {
 
 function snapshotFieldsEqual(left: SnapshotFields, right: SnapshotFields): boolean {
   return (
-    left.state === right.state &&
-    left.title === right.title &&
-    left.headBranch === right.headBranch &&
-    left.baseBranch === right.baseBranch &&
-    left.isDraft === right.isDraft &&
     left.updatedAt === right.updatedAt &&
-    (left.closedAt ?? null) === (right.closedAt ?? null) &&
-    (left.mergedAt ?? null) === (right.mergedAt ?? null) &&
+    samePullRequestDetails(left, right) &&
     (left.author?.login ?? null) === (right.author?.login ?? null) &&
-    avatarIdentity(left.author?.avatarUrl) === avatarIdentity(right.author?.avatarUrl) &&
-    left.additions === right.additions &&
-    left.deletions === right.deletions &&
-    left.changedFiles === right.changedFiles &&
-    (left.reviewDecision ?? null) === (right.reviewDecision ?? null) &&
-    (left.checksState ?? null) === (right.checksState ?? null) &&
-    left.mergeability === right.mergeability &&
-    left.rebaseRequired === right.rebaseRequired
+    avatarIdentity(left.author?.avatarUrl) === avatarIdentity(right.author?.avatarUrl)
   );
 }
 
@@ -597,7 +610,7 @@ export const make = Effect.gen(function* () {
       summary: PullRequestSummary,
     ) {
       const { thread, link } = entry;
-      const fields = withKnownMergeability(link.snapshot, hostFields, summary.provider);
+      const fields = withKnownFields(link.snapshot, hostFields, summary);
       const nextStack = fetchedStack === null ? link.stack : fetchedStack.stack;
       const url = hostUrlFor(link, summary);
       const changed =
@@ -686,7 +699,7 @@ export const make = Effect.gen(function* () {
             entry.link.snapshot === null ||
             !snapshotFieldsEqual(
               entry.link.snapshot,
-              withKnownMergeability(entry.link.snapshot, fields, summary.provider),
+              withKnownFields(entry.link.snapshot, fields, summary),
             ) ||
             (summary.stack !== undefined &&
               (entry.link.stack?.number ?? null) !== (summary.stack?.number ?? null)),

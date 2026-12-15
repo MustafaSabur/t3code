@@ -20,6 +20,7 @@ import { canonicalizeGitCafePullRequestUrl } from "@t3tools/source-control-defin
 import { threadPullRequestsOf } from "../sourceControl/threadPullRequests.ts";
 import {
   normalizeThreadPullRequestKey,
+  samePullRequestDetails,
   visibleThreadPullRequests,
   threadPullRequestKeysEqual,
   legacyThreadPullRequestKey,
@@ -126,6 +127,7 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Exit from "effect/Exit";
 import * as FiberMap from "effect/FiberMap";
 import * as FiberSet from "effect/FiberSet";
@@ -1281,6 +1283,29 @@ function usageLimitHoldsQueue(
   if (now === undefined) return false;
   const resetAt = latestRootProviderFailure(limited, projection.turnItems)?.resetAt;
   return resetAt != null && Date.parse(resetAt) > DateTime.toEpochMillis(now);
+}
+
+function pullRequestChangedDuringSnooze(
+  thread: OrchestrationV2AppThread,
+  link: ThreadPullRequestLink,
+): boolean {
+  const after = link.snapshot;
+  if (thread.snoozedAt == null || !after || link.source === "stack-dismissed") return false;
+  const since = DateTime.toEpochMillis(thread.snoozedAt);
+  if (Date.parse(after.syncedAt) < since) return false;
+  const previous = threadPullRequestsOf(thread).find((candidate) =>
+    threadPullRequestKeysEqual(candidate, link),
+  );
+  if (!previous) return false;
+  const before = previous.snapshot;
+  // Comments and edits may advance only the host timestamp. A first read otherwise sets a baseline.
+  if (after.updatedAt !== null && after.updatedAt !== before?.updatedAt) {
+    return Date.parse(after.updatedAt) > Math.max(since, Date.parse(previous.linkedAt));
+  }
+  return (
+    before !== null &&
+    (!samePullRequestDetails(before, after) || !Equal.equals(previous.stack, link.stack))
+  );
 }
 
 function pullRequestSnapshotEndsWatch(
@@ -6299,6 +6324,26 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         occurredAt: now,
         payload: link,
       });
+      if (
+        command.type === "thread.pull-request-link.sync" &&
+        thread.archivedAt === null &&
+        thread.snoozedUntil != null &&
+        DateTime.isGreaterThan(thread.snoozedUntil, now) &&
+        (yield* serverSettings.getSettings.pipe(Effect.orDie)).wakeOnPullRequestActivity &&
+        pullRequestChangedDuringSnooze(thread, link)
+      ) {
+        // Expire the timer so every client shows Woke until the user visits the thread.
+        yield* emit(
+          events,
+          command,
+        )({
+          type: "thread.unsnoozed",
+          threadId: command.threadId,
+          providerInstanceId: updatedThread.providerInstanceId,
+          occurredAt: now,
+          payload: { ...updatedThread, snoozedUntil: now },
+        });
+      }
       return;
     }
     const eventType = (() => {

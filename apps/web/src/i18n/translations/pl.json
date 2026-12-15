@@ -1,4 +1,7 @@
 {
+  "c4d2157f9634d10a": "Budź przy zmianach w PR",
+  "61dc203f4f5663fa": "Wybudzaj uśpiony wątek po zmianach w powiązanym PR, takich jak nowe komentarze, commity, recenzje lub wyniki kontroli.",
+  "ff9bdf019d867133": "uśpij wybudź pull request komentarze recenzje kontrole commity",
   "a412efdadf33bfca": "Ten model obsługuje dźwięk. W ustawieniach głosu możesz włączyć oryginalne audio.",
   "86e2b95d33827ca8": "Ustawienia głosu",
   "fb3692e31c480e22": "Nagraj dźwięk",
