@@ -51,6 +51,7 @@ import {
   RunId,
   ScheduledTaskId,
   ThreadId,
+  type ThreadPullRequestSnapshot,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as DateTime from "effect/DateTime";
@@ -1209,7 +1210,7 @@ const layerSharedApplicationDataPlaneTest = Layer.mergeAll(
   Layer.provideMerge(SqlitePersistence.layerMemory),
   Layer.provide(layerCheckpointStoreTest),
   Layer.provide(layerServerConfig),
-  Layer.provide(ServerSettings.layerTest()),
+  Layer.provideMerge(ServerSettings.layerTest()),
   Layer.provide(layerTestProviderInstanceRegistry),
   Layer.provide(layerPlatformTest),
 );
@@ -4986,6 +4987,109 @@ it.layer(layerScratchPromotionTest)("turning a No project thread into a project"
 });
 
 it.layer(Layer.fresh(layerSharedApplicationDataPlaneTest))("PR link events", (it) => {
+  it.effect("wakes an opted-in snooze on fresh PR activity without starting a turn", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const threadId = ThreadId.make("pr-wake");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("pr-wake-create"),
+        createdBy: "user",
+        creationSource: "web",
+        threadId,
+        projectId: ProjectId.make("pr-wake-project"),
+        title: "PR wake",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+      });
+      const key = { threadId, host: "github.com", repository: "owner/repo", number: 42 };
+      yield* orchestrator.dispatch({
+        type: "thread.pull-request.link",
+        commandId: CommandId.make("pr-wake-link"),
+        ...key,
+        url: "https://github.com/owner/repo/pull/42",
+        source: "manual",
+      });
+      const deadline = "9999-12-31T23:59:59.000Z";
+      const snooze = (id: string, snoozedUntil = deadline) =>
+        orchestrator.dispatch({
+          type: "thread.snooze",
+          commandId: CommandId.make(id),
+          threadId,
+          snoozedUntil,
+        });
+      const sync = (
+        id: string,
+        updatedAt: string,
+        syncedAt = updatedAt,
+        fields: Partial<ThreadPullRequestSnapshot> = {},
+      ) =>
+        orchestrator.dispatch({
+          type: "thread.pull-request-link.sync",
+          commandId: CommandId.make(id),
+          ...key,
+          snapshot: {
+            state: "open",
+            title: "PR",
+            headBranch: "feature",
+            baseBranch: "main",
+            isDraft: false,
+            checksState: "pending",
+            ...fields,
+            updatedAt,
+            syncedAt,
+          },
+          stack: null,
+        });
+      const wakeTime = orchestrator
+        .getThreadShell(threadId)
+        .pipe(Effect.map((shell) => DateTime.formatIso(shell!.snoozedUntil!)));
+      const initial = DateTime.formatIso(yield* DateTime.now);
+      yield* sync("baseline", initial);
+      yield* snooze("first-snooze");
+      yield* TestClock.adjust("1 minute");
+      const comment = DateTime.formatIso(yield* DateTime.now);
+      yield* sync("off", comment);
+      assert.equal(yield* wakeTime, deadline);
+
+      yield* settings.updateSettings({ wakeOnPullRequestActivity: true });
+      yield* TestClock.adjust("1 minute");
+      const reply = DateTime.formatIso(yield* DateTime.now);
+      yield* sync("comment-only", reply);
+      assert.equal(yield* wakeTime, reply);
+      yield* TestClock.adjust("1 minute");
+      const earlier = DateTime.formatIso(yield* DateTime.now);
+      yield* TestClock.adjust("1 minute");
+      yield* snooze("second-snooze");
+      yield* TestClock.adjust("1 minute");
+      const refreshed = DateTime.formatIso(yield* DateTime.now);
+      yield* sync("delayed-comment", earlier, refreshed);
+      yield* sync("unchanged", earlier, refreshed);
+      assert.equal(yield* wakeTime, deadline);
+      yield* sync("ci-only", earlier, refreshed, { checksState: "passing" });
+      assert.equal(yield* wakeTime, refreshed);
+      yield* sync("queued", earlier, refreshed, {
+        checksState: "passing",
+        autoMergeEnabled: true,
+        mergeQueue: { state: "queued", position: 1 },
+      });
+      const inAnHour = DateTime.add(yield* DateTime.now, { hours: 1 });
+      yield* snooze("timed-snooze", DateTime.formatIso(inAnHour));
+      yield* TestClock.adjust("1 minute");
+      const removed = DateTime.formatIso(yield* DateTime.now);
+      yield* sync("dequeued", earlier, removed, { checksState: "passing" });
+      assert.equal(yield* wakeTime, removed);
+      const projection = yield* orchestrator.getThreadProjection(threadId);
+      assert.equal(projection.thread.pullRequests?.[0]?.snapshot?.checksState, "passing");
+      assert.isEmpty(projection.runs);
+      yield* settings.updateSettings({ wakeOnPullRequestActivity: false });
+    }),
+  );
+
   it.effect("persists only the changed PR link and replays it without losing other links", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;

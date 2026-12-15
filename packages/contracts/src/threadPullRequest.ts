@@ -13,6 +13,8 @@ import {
   PullRequestActor,
   PullRequestChecksState,
   PullRequestMergeability,
+  PullRequestMergeMethod,
+  PullRequestMergeQueueEntry,
   PullRequestReviewDecision,
   PullRequestState,
 } from "./pullRequest.ts";
@@ -42,6 +44,7 @@ export const ThreadPullRequestSnapshot = Schema.Struct({
   state: PullRequestState,
   title: TrimmedNonEmptyString,
   headBranch: GitRefName,
+  headSha: Schema.optional(TrimmedNonEmptyString),
   baseBranch: GitRefName,
   isDraft: Schema.Boolean,
   updatedAt: Schema.NullOr(IsoDateTime),
@@ -56,6 +59,9 @@ export const ThreadPullRequestSnapshot = Schema.Struct({
   checksState: Schema.optional(Schema.NullOr(PullRequestChecksState)),
   mergeability: Schema.optional(PullRequestMergeability),
   rebaseRequired: Schema.optional(Schema.Boolean),
+  autoMergeEnabled: Schema.optional(Schema.Boolean),
+  autoMergeMethod: Schema.optional(PullRequestMergeMethod),
+  mergeQueue: Schema.optional(PullRequestMergeQueueEntry),
 });
 export type ThreadPullRequestSnapshot = typeof ThreadPullRequestSnapshot.Type;
 

@@ -535,6 +535,14 @@ const SETTINGS_SEARCH_ITEMS = [
     scope: "environment-defaults",
   },
   {
+    id: "wake-on-pull-request-activity",
+    title: msg("Wake on PR activity"),
+    to: "/settings/threads",
+    searchTerms: [msg("snooze unsnooze pull request comments reviews checks commits")],
+    environmentOnly: true,
+    scope: "environment-defaults",
+  },
+  {
     id: "snooze-limited-threads",
     title: msg("Snooze until limits reset"),
     to: "/settings/threads",

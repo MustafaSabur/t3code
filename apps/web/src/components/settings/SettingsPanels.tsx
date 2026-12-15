@@ -554,6 +554,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.snoozeLimitedThreads !== DEFAULT_UNIFIED_SETTINGS.snoozeLimitedThreads
       ? [gt`Snooze until limits reset`]
       : []),
+    ...(settings.wakeOnPullRequestActivity !== DEFAULT_UNIFIED_SETTINGS.wakeOnPullRequestActivity
+      ? [gt`Wake on PR activity`]
+      : []),
     ...(!sameSnoozePresets(settings.snoozePresets, DEFAULT_UNIFIED_SETTINGS.snoozePresets)
       ? [gt`Snooze options`]
       : []),
@@ -749,6 +752,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       sidebarAutoSettleOnMerge: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge,
       autoResumeLimitedThreads: DEFAULT_UNIFIED_SETTINGS.autoResumeLimitedThreads,
       snoozeLimitedThreads: DEFAULT_UNIFIED_SETTINGS.snoozeLimitedThreads,
+      wakeOnPullRequestActivity: DEFAULT_UNIFIED_SETTINGS.wakeOnPullRequestActivity,
       snoozePresets: DEFAULT_UNIFIED_SETTINGS.snoozePresets,
       responseStreamingMode: DEFAULT_UNIFIED_SETTINGS.responseStreamingMode,
       enableProviderUpdateChecks: DEFAULT_UNIFIED_SETTINGS.enableProviderUpdateChecks,
@@ -2156,6 +2160,22 @@ export function ThreadsSettingsPanel() {
       {!isProjectScope ? (
         <SettingsSection id="snooze" title={gt`Snooze`}>
           <SnoozePresetsRow />
+          <SettingsRow
+            serverScoped
+            {...setting("wake-on-pull-request-activity")}
+            description={gt`Wake a snoozed thread when a linked pull request changes, including new comments, commits, reviews, or check results.`}
+            settingKeys={["wakeOnPullRequestActivity"]}
+            control={
+              <ScopedSwitch
+                settingKeys={["wakeOnPullRequestActivity"]}
+                checked={settings.wakeOnPullRequestActivity}
+                onCheckedChange={(checked) =>
+                  updateSettings({ wakeOnPullRequestActivity: Boolean(checked) })
+                }
+                aria-label={gt`Wake on PR activity`}
+              />
+            }
+          />
         </SettingsSection>
       ) : null}
 

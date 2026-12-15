@@ -1,4 +1,7 @@
 {
+  "c4d2157f9634d10a": "Reactivar con actividad en la PR",
+  "61dc203f4f5663fa": "Reactiva un hilo pospuesto cuando cambia una pull request vinculada, por ejemplo, al recibir nuevos comentarios, commits, revisiones o resultados de comprobaciones.",
+  "487cb8e319034ca3": "Posponer",
   "50b334d6f70f8d11": "Audio original",
   "e5b62c3f63ffccc9": "Adjunta la grabación sin transcribirla cuando el modelo admita audio.",
   "a412efdadf33bfca": "Este modelo admite audio. Puedes activar el audio original en los ajustes de voz.",
