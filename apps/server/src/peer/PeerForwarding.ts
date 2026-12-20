@@ -75,6 +75,12 @@ export class PeerForwarding extends Context.Service<
       input: OrchestratorMcpThreadWaitInput,
       questionCursor?: string,
     ) => Effect.Effect<OrchestratorMcpThreadWaitResult, OrchestratorMcpFailure>;
+    /** Validate the caller and wake an opted-in target before resolving its project. */
+    readonly prepareDelegation: (
+      scope: Scope,
+      environmentId: EnvironmentId,
+      mode: unknown,
+    ) => Effect.Effect<boolean, OrchestratorMcpFailure>;
     /** The environments this one links to, as an agent sees them. */
     readonly links: (
       scope: Scope,
@@ -316,13 +322,28 @@ const make = Effect.gen(function* () {
           access: link.access,
           expiresAt: DateTime.formatIso(link.expiresAt),
           lastError: link.lastError,
+          ...(link.wakeOnDelegation && link.status !== "expired" ? { wakeOnDelegation: true } : {}),
         })),
         notListed: NOT_LISTED,
       };
     },
   );
 
+  const prepareDelegation = Effect.fn("PeerForwarding.prepareDelegation")(function* (
+    scope: Scope,
+    environmentId: EnvironmentId,
+    mode: unknown,
+  ) {
+    yield* requireEnabled;
+    const link = yield* links.get(environmentId).pipe(Effect.mapError(linkStorageFailure));
+    if (Option.isNone(link) || !link.value.wakeOnDelegation) return false;
+    yield* forwardingCaller(scope);
+    yield* assertWithinLinkAccess(environmentId, mode);
+    yield* links.wake(environmentId, "delegation").pipe(Effect.mapError(linkStorageFailure));
+    return true;
+  });
   return PeerForwarding.of({
+    prepareDelegation,
     call,
     readThread,
     interruptThread,

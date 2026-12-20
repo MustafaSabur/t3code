@@ -1652,6 +1652,23 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
+    "Wake\nWaking\nWoke\na linked environment",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Waking a linked environment",
+            completed: "Woke a linked environment",
+            failed: "Failed to wake a linked environment",
+            declined: "Declined to wake a linked environment",
+            stopped: "Stopped waking a linked environment",
+            other: "Waking a linked environment",
+          },
+        )}`,
+    },
+  ],
+  [
     "Forget\nForgetting\nForgot\na linked environment",
     {
       detail: ({ status }: { status: string }) =>

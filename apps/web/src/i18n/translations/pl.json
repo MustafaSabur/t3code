@@ -1147,6 +1147,8 @@
       }
     ]
   ],
+  "6561d2e08e7bddc1": ["Ukończone żądania wybudzenia (", ["count"], ")"],
+  "4a2e9ebdfa41b628": ["Próby wybudzenia (", ["count"], ")"],
   "89170f30e5543893": [
     [
       "count",
@@ -4064,6 +4066,13 @@
   "87bf9917a9349f91": [["hours"], "h ", ["minutes"], "m"],
   "16fdda75ed209332": "Środowisko nie ma sesji.",
   "73697a9ce78c8797": "Środowisko źródłowe nie jest połączone.",
+  "caeadaea3b3a6557": "Wake-on-LAN",
+  "b574028d835696e2": "Adres MAC karty Ethernet",
+  "8cd508ce6d276635": "Sieć wysyłająca",
+  "c33fe1389b7d8117": "Wybierz dostępną sieć na komputerze wysyłającym.",
+  "74507ed8b829261e": "Wybudzaj przy wyborze",
+  "0b89e216e593911e": "Wybudzaj do zadań delegowanych",
+  "6858327f670ab16c": "Wyłącz Wake-on-LAN",
   "a4737907fab5726a": "Folder wątków bez projektu nie dotarł jeszcze na to urządzenie. Spróbuj ponownie.",
   "6a34c0d17c259cc9": "Brak projektu",
   "c4b7304c1507325a": [
@@ -6070,6 +6079,20 @@
       }
     ]
   ],
+  "8596ebfea0620276": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Wybudzono połączone środowisko",
+        "declined": "Odrzucono wybudzenie połączonego środowiska",
+        "failed": "Nie udało się wybudzić połączonego środowiska",
+        "inProgress": "Wybudzanie połączonego środowiska",
+        "other": "Wybudzanie połączonego środowiska",
+        "stopped": "Zatrzymano wybudzanie połączonego środowiska"
+      }
+    ]
+  ],
   "ea854dbad6af20c2": [
     [
       "status",
@@ -6596,6 +6619,7 @@
   "71eba0368e8e3de1": "Przeczytaj preferencje środowiska",
   "4feb18d51be76d7b": "Wyświetl listę powiązanych środowisk",
   "5c45e4a749201072": "Poproś o powiązanie środowiska",
+  "b98eacf61350d08b": "Wybudź połączone środowisko",
   "a8522353343a1b62": "Zapomnij powiązane środowisko",
   "4dd1e2dd1d52ded5": "Zaktualizuj preferencje środowiska",
   "ed540e076c53684e": "Przeczytaj motywy",
@@ -24064,6 +24088,14 @@
   "e3b21669ee91d865": "Mieszane komórki zachowują stawkę każdego środowiska, dopóki ich nie edytujesz.",
   "c85fc464592e4a64": ["Niezapisane · ", ["error"]],
   "a88a5f313dac798f": "Zapisane",
+  "b54309550dfbf9b2": "Komputer odpowiedział.",
+  "1a4c185243d4f328": ["Wybudzanie ", ["label"], "…"],
+  "756cbd11aa92383b": ["Wybudź ", ["label"]],
+  "8baed3f91b21fb5c": [
+    "Wyślij z komputera ",
+    ["sender"],
+    " w tej samej sieci LAN co komputer docelowy."
+  ],
   "842d1da3568f931c": ["Zmiany mają zastosowanie do ", ["destination"]],
   "e9c2ea712df2dc1c": "Odrzuć oczekujące zmiany",
   "a96c8598ac960564": "Odrzuć zmiany",

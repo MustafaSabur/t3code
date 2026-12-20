@@ -36,7 +36,8 @@ import { useComposerDraftStore, DraftId } from "../../composerDraftStore";
 import { type EnvironmentPresentation, useEnvironmentProviders } from "../../state/environments";
 import { currentClientMetadata } from "../../connection/platform";
 import { readProject, readProjects, subscribeProjects, useProjects } from "../../state/entities";
-import { useLinkedEnvironments } from "../../state/peerLinks";
+import { canWakeSelection, wakingLabel } from "@t3tools/client-runtime/state/peerLinks";
+import { peerWake, useLinkedEnvironments } from "../../state/peerLinks";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import type { DraftSessionState } from "../../composerDraftStore";
@@ -132,6 +133,7 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
   const getDraftSession = useComposerDraftStore((store) => store.getDraftSession);
   const getComposerDraft = useComposerDraftStore((store) => store.getComposerDraft);
   const setPrompt = useComposerDraftStore((store) => store.setPrompt);
+  const wakeSelection = useAtomCommand(peerWake.select, { reportFailure: false });
   const prepareTriage = useAtomCommand(serverEnvironment.prepareTriage, { reportFailure: false });
   const setLogicalProjectDraftThreadId = useComposerDraftStore(
     (store) => store.setLogicalProjectDraftThreadId,
@@ -666,6 +668,29 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
       return null;
     };
     const switchMachine = async () => {
+      if (canWakeSelection(environmentById.get(nextEnvironmentId))) {
+        const waking = appAtomRegistry.get(peerWake.targets).get(nextEnvironmentId)?.onSelection
+          ? toastManager.add({ type: "loading", title: wakingLabel(target.label, m), timeout: 0 })
+          : null;
+        const result = await wakeSelection(nextEnvironmentId, {
+          signal: request.controller.signal,
+        });
+        if (waking) toastManager.close(waking);
+        if (!readSwitchingDraft()) return;
+        if (result._tag === "Failure") {
+          if (!isAtomCommandInterrupted(result))
+            toastManager.add(
+              stackedThreadToast({
+                type: "error",
+                title: m(msg("Could not switch machine")),
+                description:
+                  thrownErrorMessage(squashAtomCommandFailure(result), m) ??
+                  m(msg("An error occurred.")),
+              }),
+            );
+          return;
+        }
+      }
       const triagePrompt = followsTriage ? await prepareTriagePrompt() : undefined;
       if (triagePrompt === null) return;
       const project =

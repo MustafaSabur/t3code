@@ -5440,6 +5440,8 @@
       }
     ]
   ],
+  "6561d2e08e7bddc1": ["Wake requests completed (", ["count"], ")"],
+  "4a2e9ebdfa41b628": ["Wake requests attempted (", ["count"], ")"],
   "89170f30e5543893": [
     [
       "count",
@@ -7776,6 +7778,18 @@
   "87bf9917a9349f91": [["hours"], "h ", ["minutes"], "m"],
   "16fdda75ed209332": "The environment has no session.",
   "73697a9ce78c8797": "The source environment is not connected.",
+  "caeadaea3b3a6557": "Wake-on-LAN",
+  "b574028d835696e2": "Ethernet MAC address",
+  "8cd508ce6d276635": "Sending network",
+  "c33fe1389b7d8117": "Select an available network on the sending machine.",
+  "74507ed8b829261e": "Wake when selected",
+  "0b89e216e593911e": "Wake for delegated tasks",
+  "6858327f670ab16c": "Disable Wake-on-LAN",
+  "a88a5f313dac798f": "Saved",
+  "b54309550dfbf9b2": "The machine answered.",
+  "1a4c185243d4f328": ["Waking ", ["label"], "…"],
+  "756cbd11aa92383b": ["Wake ", ["label"]],
+  "8baed3f91b21fb5c": ["Send from ", ["sender"], " on the same LAN as the target."],
   "a4737907fab5726a": "The folder for threads without a project has not reached this device yet. Try again.",
   "c4b7304c1507325a": [
     [
@@ -9692,6 +9706,20 @@
       }
     ]
   ],
+  "8596ebfea0620276": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Woke a linked environment",
+        "declined": "Declined to wake a linked environment",
+        "failed": "Failed to wake a linked environment",
+        "inProgress": "Waking a linked environment",
+        "other": "Waking a linked environment",
+        "stopped": "Stopped waking a linked environment"
+      }
+    ]
+  ],
   "ea854dbad6af20c2": [
     [
       "status",
@@ -10239,6 +10267,7 @@
   "71eba0368e8e3de1": "Read environment preferences",
   "4feb18d51be76d7b": "List linked environments",
   "5c45e4a749201072": "Ask to link an environment",
+  "b98eacf61350d08b": "Wake a linked environment",
   "a8522353343a1b62": "Forget a linked environment",
   "4dd1e2dd1d52ded5": "Update environment preferences",
   "ed540e076c53684e": "Read themes",

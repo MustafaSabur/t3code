@@ -102,6 +102,19 @@ Link two T3 Code machines so agents on one can launch, message, delegate to, and
 - **Access boundary**: Agents never get more permissions on the target than the link's access level or their own thread mode. Below Full access, linked agents can only modify threads they started and skip project setup scripts.
 - **Delegation**: Agents can target a linked machine with `delegate_task`, or ask you to link an unlinked machine via an in-thread approval card.
 
+### Wake a sleeping Windows PC
+
+Use an awake T3 Code server on the same local network as the PC to send a Wake-on-LAN packet. For example, your Mac can send it while you’re home. If you take the Mac with you, use another authorized T3 Code server that stays on the home network. Leave UDP ports closed to the internet.
+
+1. Connect the PC by Ethernet. Enable Wake-on-LAN in its firmware and **Wake on Magic Packet** for the wired adapter. In PowerShell, run `Get-NetAdapter -Physical` for the Ethernet MAC address. Check sleep support with `powercfg /a` and wake permissions with `powercfg /devicequery wake_armed`.
+2. Run T3 Code [in the background](./background-service.md) on the PC and leave Windows signed in and locked. Verify a normal connection. Link the sending server to the PC. For **Run on**, also pair this client with the PC.
+3. In **Settings → Environments**, select the link from the sender to the PC on the map or find it under **Linked environments** in the list. Open **Wake-on-LAN**, enter the PC’s Ethernet MAC, select the sender’s home network and save. Put the PC to sleep and try **Wake now**.
+4. Optionally enable **Wake when selected** for direct work or **Wake for delegated tasks** for agents targeting the PC. Both start off. Opening a picker, refreshing the map and checking status leave the PC asleep.
+
+Let Windows put the machine back to sleep when idle. Try a 15-minute timeout with **Keep awake while agents work** enabled. Test a long task and another wake after overnight sleep. Full shutdown and hibernation depend on the hardware.
+
+If the sending machine changes IP address, check the selected network again. If a link expires, link it again and set up wake again. **Disable Wake-on-LAN** clears the saved settings without removing the link.
+
 ### Read a linked machine's threads
 
 Open a delegated task or thread link on a linked machine to follow it live (read-only) in the right panel without pairing your client directly. Click **Connect to interact** to pair and take action (one-click if the link has Full access and you can manage access). Files, images, and HTML renders stay on the remote machine until you connect directly.

@@ -31,6 +31,7 @@ import { appAtomRegistry } from "./registry.ts";
 import { environmentServerConfigsAtom } from "./threadList.ts";
 
 export const peerLinkEnvironment = createPeerLinkEnvironmentAtoms(connectionAtomRuntime);
+export const peerWake = peerLinkEnvironment.sources(environmentPresentations.presentationsAtom);
 export const threadHandoffEnvironment = createThreadHandoffEnvironmentAtoms(connectionAtomRuntime);
 
 const mintPairingCode = createPeerPairingCodeCommand(connectionAtomRuntime);

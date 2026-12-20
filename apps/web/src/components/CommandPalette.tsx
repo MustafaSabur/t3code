@@ -1,3 +1,6 @@
+import { peerWake, peerLinkEnvironment } from "../state/peerLinks";
+import { wakingLabel, wakeActionLabel } from "@t3tools/client-runtime/state/peerLinks";
+import { appAtomRegistry } from "../rpc/atomRegistry";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { type MessageResolver } from "../i18n/messages";
@@ -1598,6 +1601,32 @@ function OpenCommandPaletteDialog(props: {
   };
 
   const actionItems: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> = [];
+  const wakeTargets = useAtomValue(peerWake.targets);
+  for (const [id, target] of wakeTargets) {
+    actionItems.push({
+      kind: "action",
+      value: "action:wake:" + id,
+      searchTerms: ["wake", "Wake-on-LAN", target.label],
+      title: wakeActionLabel(target.label, messages),
+      icon: <MonitorIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        const toast = toastManager.add({
+          type: "loading",
+          title: wakingLabel(target.label, messages),
+          timeout: 0,
+        });
+        const result = await peerLinkEnvironment.action(
+          appAtomRegistry,
+          target.sender,
+          id,
+          "wake",
+          messages,
+        );
+        toastManager.close(toast);
+        toastManager.add({ type: result.ok ? "success" : "error", title: result.text });
+      },
+    });
+  }
 
   if (projects.length > 0) {
     const activeProjectTitle =

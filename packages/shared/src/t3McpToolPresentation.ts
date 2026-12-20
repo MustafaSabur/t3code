@@ -53,6 +53,7 @@ export type T3McpToolSummaryAction =
   | "environment-read"
   | "environment-links"
   | "environment-link"
+  | "environment-wake"
   | "environment-unlink"
   | "environment-update"
   | "theme-read"
@@ -442,6 +443,7 @@ const T3_MCP_TOOL_DEFINITIONS = {
     ["Ask to link", "Asking to link", "Asked to link", "an environment"],
     "environment-link",
   ),
+  t3_environment_wake: tool(["Wake", "Waking", "Woke", "a linked environment"], "environment-wake"),
   t3_environment_unlink: tool(
     ["Forget", "Forgetting", "Forgot", "a linked environment"],
     "environment-unlink",

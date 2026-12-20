@@ -7,6 +7,9 @@ import {
   type ExecutionEnvironmentCapabilities,
   managedCapabilityDenial,
   MCP_PEER_LINK_SOFTWARE_ID,
+  PeerWakeConfig,
+  type PeerWakeSettings,
+  type PeerWakeInfo,
   type PeerLink,
   type PeerLinkCreateInput,
   PeerLinkError,
@@ -31,6 +34,7 @@ import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
@@ -43,6 +47,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as WakeOnLan from "./WakeOnLan.ts";
 import * as PeerNameLookup from "./PeerNameLookup.ts";
 
 const PeerHttpApi = HttpApi.make(EnvironmentHttpApi.identifier)
@@ -110,6 +115,12 @@ export class PeerLinks extends Context.Service<
     readonly linkUnlessLinked: (
       input: PeerLinkCreateInput,
     ) => Effect.Effect<{ readonly link: PeerLink; readonly alreadyLinked: boolean }, PeerLinkError>;
+    readonly wakeInfo: Effect.Effect<PeerWakeInfo, PeerLinkError>;
+    readonly saveWake: (settings: PeerWakeSettings) => Effect.Effect<void, PeerLinkError>;
+    readonly wake: (
+      environmentId: EnvironmentId,
+      trigger: "manual" | "selection" | "delegation",
+    ) => Effect.Effect<void, PeerLinkError>;
     readonly list: Effect.Effect<ReadonlyArray<PeerLinkSummary>, PeerLinkError>;
     /** The unexpired links' names, from what is stored, without asking any peer. */
     readonly names: Effect.Effect<ReadonlyArray<PeerLinkName>, PeerLinkError>;
@@ -149,8 +160,11 @@ interface PeerLinkRow {
   readonly last_reached_at: string | null;
   readonly last_error: string | null;
   readonly fenced: number;
+  readonly wake_json: string | null;
 }
 
+const encodeWake = Schema.encodeEffect(Schema.fromJsonString(PeerWakeConfig));
+const decodeWake = Schema.decodeUnknownEffect(Schema.fromJsonString(PeerWakeConfig));
 const decodeUrls = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
 const encodeUrls = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
 const decodeAccess = Schema.decodeUnknownEffect(AuthMcpClientAccess);
@@ -206,6 +220,34 @@ const connectionCode = (cause: unknown) =>
   [cause, Predicate.hasProperty(cause, "cause") ? cause.cause : undefined]
     .map((error) => (Predicate.hasProperty(error, "code") ? error.code : undefined))
     .find(Predicate.isString);
+
+/** A sleeping PC can leave its T3 Connect gateway up while its tunnel goes down. */
+const missingForWake = Effect.fnUntraced(function* (origin: string, error: unknown) {
+  if (certificateErrorCode(error)) return false;
+  if (Cause.isTimeoutError(error)) return true;
+  if (!HttpClientError.isHttpClientError(error)) return false;
+  if (error.reason._tag === "TransportError") {
+    return ["ECONNREFUSED", "ETIMEDOUT", "EHOSTUNREACH", "UND_ERR_CONNECT_TIMEOUT"].includes(
+      connectionCode(error.reason.cause) ?? "",
+    );
+  }
+  const response = error.response;
+  if (!response?.headers["cf-ray"]) return false;
+  const url = new URL(origin);
+  if (url.protocol !== "https:" || !url.hostname.endsWith(".t3coderelay.com")) return false;
+  // A sleeping host can leave a 502 at the gateway. A 530 also covers DNS errors
+  // (1016), so only accept it with the missing-connector code (1033).
+  if (response.status === 502) return true;
+  if (response.status !== 530) return false;
+  return yield* response.stream.pipe(
+    Stream.take(4),
+    Stream.decodeText(),
+    Stream.mkString,
+    Effect.map((body) => /\b(?:error(?: code)?[:\s]+|cf-error-code">)1033\b/iu.test(body)),
+    Effect.timeout("2 seconds"),
+    Effect.orElseSucceed(() => false),
+  );
+});
 
 /** Why `origin` did not answer as T3 Code, short enough for a toast. Never echoes a body. */
 const probeFailure = (
@@ -294,7 +336,7 @@ const make = Effect.gen(function* () {
     );
 
   /** The environment answering at `origin`, or why nothing there answers as T3 Code. */
-  const probe = (origin: string) => {
+  const probe = (origin: string, waking = false) => {
     const timeout = probeTimeout(origin);
     return clientFor(origin).pipe(
       Effect.flatMap((client) => client.metadata.descriptor()),
@@ -302,11 +344,20 @@ const make = Effect.gen(function* () {
       Effect.retry({
         times: 1,
         schedule: Schedule.spaced("1 second"),
-        while: (error) => certificateErrorCode(error) === undefined,
+        while: (error) => !waking && certificateErrorCode(error) === undefined,
       }),
       Effect.timeout(timeout),
       // No cause: a decode error can carry the response body to the client.
-      Effect.mapError((error) => probeFailure(origin, error, timeout)),
+      Effect.catch((error) =>
+        Effect.gen(function* () {
+          if (waking && (yield* missingForWake(origin, error))) {
+            return yield* new PeerLinkError({ reason: "unreachable", message: "No response." });
+          }
+          const failure = probeFailure(origin, error, timeout);
+          if (!waking) return yield* failure;
+          return yield* WakeOnLan.wakeError(failure.message);
+        }),
+      ),
     );
   };
 
@@ -331,6 +382,9 @@ const make = Effect.gen(function* () {
       expiresAt: DateTime.makeUnsafe(row.fenced === 1 ? row.expires_at : row.linked_at),
       lastReachedAt: row.last_reached_at === null ? null : DateTime.makeUnsafe(row.last_reached_at),
       lastError: row.last_error,
+      ...(row.wake_json && (yield* decodeWake(row.wake_json)).onDelegation
+        ? { wakeOnDelegation: true }
+        : {}),
     } satisfies PeerLink;
   }, Effect.catch(failStorage));
 
@@ -346,6 +400,146 @@ const make = Effect.gen(function* () {
       Effect.catch(failStorage),
       Effect.map((rows) => Option.fromNullishOr(rows[0])),
     );
+
+  const networkAdapter = yield* WakeOnLan.NetworkAdapter;
+  const wakeInfo = Effect.gen(function* () {
+    if (disabled !== undefined)
+      return yield* new PeerLinkError({ reason: "disabled", message: disabled });
+    const settings = yield* Effect.forEach(yield* readRows, (row) =>
+      Effect.gen(function* () {
+        return {
+          environmentId: EnvironmentId.make(row.environment_id),
+          label: row.label,
+          readOnly: row.access === "read-only",
+          expiresAt: DateTime.makeUnsafe(row.fenced === 1 ? row.expires_at : row.linked_at),
+          config:
+            row.wake_json === null
+              ? null
+              : yield* decodeWake(row.wake_json).pipe(Effect.catch(failStorage)),
+        };
+      }),
+    );
+    return { networks: networkAdapter.networks().map((entry) => entry.network), settings };
+  });
+
+  const requireWakeLink = Effect.fn("PeerLinks.requireWakeLink")(function* (id: EnvironmentId) {
+    if (disabled !== undefined)
+      return yield* new PeerLinkError({ reason: "disabled", message: disabled });
+    const stored = yield* readRow(id);
+    if (Option.isNone(stored))
+      return yield* new PeerLinkError({
+        reason: "unknown_link",
+        message: "This machine is no longer linked.",
+      });
+    const row = stored.value;
+    const link = yield* toLink(row);
+    if (DateTime.isLessThanOrEqualTo(link.expiresAt, yield* DateTime.now)) {
+      return yield* new PeerLinkError({
+        reason: "expired",
+        message: "This link expired. Link the machine again.",
+      });
+    }
+    return { row, link };
+  });
+
+  const saveWake = Effect.fn("PeerLinks.saveWake")(function* ({
+    environmentId,
+    config,
+  }: PeerWakeSettings) {
+    const { row, link } = yield* requireWakeLink(environmentId);
+    let value: string | null = null;
+    if (config) {
+      const mac = WakeOnLan.canonicalMac(config.mac);
+      if (!mac) return yield* WakeOnLan.wakeError("Enter a valid Ethernet MAC address.");
+      if (!networkAdapter.networks().some((entry) => entry.network === config.network)) {
+        return yield* WakeOnLan.wakeError("Select an available network on the sending machine.");
+      }
+      if (config.onDelegation && link.access === "read-only") {
+        return yield* WakeOnLan.wakeError("A read-only link cannot run delegated tasks.");
+      }
+      value = yield* encodeWake({
+        ...config,
+        mac,
+      }).pipe(Effect.catch(failStorage));
+    }
+    const updated = yield* sql`UPDATE peer_environment_links SET wake_json = ${value}
+      WHERE environment_id = ${environmentId} AND secret_name = ${row.secret_name}
+      RETURNING environment_id`.pipe(Effect.catch(failStorage));
+    if (updated.length === 0) return yield* WakeOnLan.wakeError("The link changed. Try again.");
+  });
+
+  const wakeVersion = (row: PeerLinkRow) => row.secret_name + ":" + row.wake_json;
+  const wakeSender = yield* WakeOnLan.makeWakeSender(({ environmentId, version }) =>
+    Effect.gen(function* () {
+      const current = Effect.gen(function* () {
+        const found = yield* requireWakeLink(environmentId);
+        if (wakeVersion(found.row) !== version || !found.row.wake_json) {
+          return yield* WakeOnLan.wakeError("The link or its wake settings changed.");
+        }
+        return found;
+      });
+      const { row, link } = yield* current;
+      if (
+        link.urls.length === 0 ||
+        Option.isNone(yield* secrets.get(row.secret_name).pipe(Effect.catch(failStorage)))
+      ) {
+        return yield* WakeOnLan.wakeError("This machine needs to be linked again.");
+      }
+      // A bad certificate, a different server or a rejected route must never count as sleep.
+      // A slow alternate address must not delay a healthy one. If every probe fails,
+      // reject the wake unless every route failed with a connection error or timeout.
+      const answers = Effect.raceAll(
+        link.urls.map((url) =>
+          probe(url, true).pipe(
+            Effect.flatMap((peer) =>
+              peer.environmentId === environmentId && linkLimitsHold(peer)
+                ? Effect.succeed(true)
+                : Effect.fail(
+                    WakeOnLan.wakeError(
+                      "A different or incompatible environment answered. Check the saved routes.",
+                    ),
+                  ),
+            ),
+          ),
+        ),
+      ).pipe(
+        Effect.catchCause((cause) => {
+          if (cause.reasons.some((reason) => !Cause.isFailReason(reason)))
+            return Effect.failCause(cause);
+          const rejected = cause.reasons
+            .filter(Cause.isFailReason)
+            .find(({ error }) => error.reason !== "unreachable");
+          return rejected ? Effect.fail(rejected.error) : Effect.succeed(false);
+        }),
+      );
+      return {
+        environmentId,
+        config: yield* decodeWake(row.wake_json).pipe(Effect.catch(failStorage)),
+        checkCurrent: Effect.asVoid(current),
+        answers,
+      };
+    }),
+  );
+
+  const wake: PeerLinks["Service"]["wake"] = Effect.fn("PeerLinks.wake")(
+    function* (environmentId, trigger) {
+      const { row, link } = yield* requireWakeLink(environmentId);
+      const config = row.wake_json
+        ? yield* decodeWake(row.wake_json).pipe(Effect.catch(failStorage))
+        : null;
+      if (
+        !config ||
+        (trigger === "selection" && !config.onSelection) ||
+        (trigger === "delegation" && (!config.onDelegation || link.access === "read-only"))
+      ) {
+        return yield* WakeOnLan.wakeError("Wake-on-LAN is not enabled for this action.");
+      }
+      yield* wakeSender.wake({ environmentId, version: wakeVersion(row) });
+      const latest = yield* requireWakeLink(environmentId);
+      if (wakeVersion(latest.row) !== wakeVersion(row))
+        return yield* WakeOnLan.wakeError("The link changed while waking.");
+    },
+  );
 
   /** Signs in to the peer's `/mcp` with a pairing code: register, decide, exchange. */
   const signIn = Effect.fn("PeerLinks.signIn")(
@@ -609,6 +803,7 @@ const make = Effect.gen(function* () {
           ${DateTime.formatIso(now)}, NULL, 1
         )
         ON CONFLICT (environment_id) DO UPDATE SET
+          wake_json = NULL,
           secret_name = excluded.secret_name,
           fenced = excluded.fenced,
           label = excluded.label,
@@ -739,6 +934,7 @@ const make = Effect.gen(function* () {
         DELETE FROM peer_environment_links WHERE environment_id = ${environmentId}
         RETURNING secret_name, urls_json
       `.pipe(Effect.catch(failStorage));
+      wakeSender.forget(environmentId);
       let endedThere = false;
       for (const row of deleted) {
         // Unreadable only skips the revocation; the secret is still removed below.
@@ -872,6 +1068,9 @@ const make = Effect.gen(function* () {
     disabled,
     link,
     linkUnlessLinked,
+    wakeInfo,
+    saveWake,
+    wake,
     list,
     names,
     get,

@@ -1026,6 +1026,8 @@
       }
     ]
   ],
+  "6561d2e08e7bddc1": ["Solicitudes de activación completadas (", ["count"], ")"],
+  "4a2e9ebdfa41b628": ["Intentos de activación (", ["count"], ")"],
   "89170f30e5543893": [
     [
       "count",
@@ -3405,6 +3407,13 @@
   "87bf9917a9349f91": [["hours"], " h ", ["minutes"], " min"],
   "16fdda75ed209332": "El entorno no tiene sesión.",
   "73697a9ce78c8797": "El entorno de origen no está conectado.",
+  "caeadaea3b3a6557": "Wake-on-LAN",
+  "b574028d835696e2": "Dirección MAC de Ethernet",
+  "8cd508ce6d276635": "Red de envío",
+  "c33fe1389b7d8117": "Selecciona una red disponible en el equipo emisor.",
+  "74507ed8b829261e": "Activar al seleccionar",
+  "0b89e216e593911e": "Activar para tareas delegadas",
+  "6858327f670ab16c": "Desactivar Wake-on-LAN",
   "a4737907fab5726a": "La carpeta de hilos sin proyecto aún no ha llegado a este dispositivo. Inténtalo de nuevo.",
   "6a34c0d17c259cc9": "Sin proyecto",
   "c4b7304c1507325a": [
@@ -5359,6 +5368,20 @@
       }
     ]
   ],
+  "8596ebfea0620276": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Se activó un entorno vinculado",
+        "declined": "Se rechazó activar un entorno vinculado",
+        "failed": "No se pudo activar un entorno vinculado",
+        "inProgress": "Activando un entorno vinculado",
+        "other": "Activando un entorno vinculado",
+        "stopped": "Se detuvo la activación de un entorno vinculado"
+      }
+    ]
+  ],
   "ea854dbad6af20c2": [
     [
       "status",
@@ -5883,6 +5906,7 @@
   "71eba0368e8e3de1": "Leer las preferencias del entorno",
   "4feb18d51be76d7b": "Listar entornos vinculados",
   "5c45e4a749201072": "Pedir vincular un entorno",
+  "b98eacf61350d08b": "Activar un entorno vinculado",
   "a8522353343a1b62": "Olvidar un entorno vinculado",
   "4dd1e2dd1d52ded5": "Actualizar las preferencias del entorno",
   "ed540e076c53684e": "Leer los temas",
@@ -22375,6 +22399,10 @@
   "e3b21669ee91d865": "Las celdas mixtas mantienen la tarifa de cada entorno hasta que las edites.",
   "c85fc464592e4a64": ["No guardado · ", ["error"]],
   "a88a5f313dac798f": "Guardado",
+  "b54309550dfbf9b2": "El equipo ha respondido.",
+  "1a4c185243d4f328": ["Activando ", ["label"], "…"],
+  "756cbd11aa92383b": ["Activar ", ["label"]],
+  "8baed3f91b21fb5c": ["Enviar desde ", ["sender"], " en la misma red local que el destino."],
   "842d1da3568f931c": ["Los cambios se aplican a ", ["destination"]],
   "e9c2ea712df2dc1c": "Descartar cambios pendientes",
   "a96c8598ac960564": "Descartar cambios",

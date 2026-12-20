@@ -1,3 +1,6 @@
+import { wakingLabel } from "@t3tools/client-runtime/state/peerLinks";
+import { useAtomValue } from "@effect/atom-react";
+import { peerWake } from "../../state/peerLinks";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { Button } from "../../components/ui/Button";
@@ -211,6 +214,8 @@ export function NewTaskEnvironmentPickerRouteScreen() {
   const { onSetEnvironmentPinned } = useRemoteConnections();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
+  const m = useMessages();
+  const wakeTargets = useAtomValue(peerWake.targets);
   const pinnedEnvironments = flow.environments.filter((environment) => environment.isPinned);
   const otherEnvironments = flow.environments.filter((environment) => !environment.isPinned);
   const renderRows = (environments: typeof flow.environments) => (
@@ -221,7 +226,7 @@ export function NewTaskEnvironmentPickerRouteScreen() {
           environmentId={environment.environmentId}
           pinned={environment.isPinned}
           isLast={index === environments.length - 1}
-          disabled={flow.switchingToEnvironmentId !== null}
+          disabled={flow.switchingToEnvironmentId === environment.environmentId}
           onPress={() => {
             void Haptics.selectionAsync();
             void flow.switchEnvironment(environment.environmentId).then((switched) => {
@@ -233,7 +238,12 @@ export function NewTaskEnvironmentPickerRouteScreen() {
             void onSetEnvironmentPinned(environment.environmentId, !environment.isPinned);
           }}
           selected={flow.selectedEnvironmentId === environment.environmentId}
-          title={environment.environmentLabel}
+          title={
+            flow.switchingToEnvironmentId === environment.environmentId &&
+            wakeTargets.get(environment.environmentId)?.onSelection
+              ? wakingLabel(environment.environmentLabel, m)
+              : environment.environmentLabel
+          }
         />
       ))}
     </PickerSurface>

@@ -17,6 +17,7 @@ import { Tool, Toolkit } from "effect/ai";
 import {
   FetchHttpClient,
   HttpClient,
+  HttpClientResponse,
   HttpServer,
   HttpServerRequest,
   HttpServerResponse,
@@ -26,11 +27,13 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../mcp/McpToolAccess.ts";
+import * as WakeOnLan from "./WakeOnLan.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import {
   descriptorOf,
   layerLinkingEnvironment,
+  linkTo,
   servePeer,
   type ServedPeer,
 } from "./PeerLinks.testkit.ts";
@@ -283,6 +286,216 @@ it.effect("never sends a link's token to an address that stops answering as that
       expect(failed.message).toContain("Box did not answer");
       expect(yield* Ref.get(b.bearers)).toEqual([]);
       expect((yield* a.links.list).map((link) => link.status)).toEqual(["unreachable"]);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect(
+  "stops a wake when the last caller leaves and bounds retries when the PC stays asleep",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const environmentId = box.environmentId;
+        const network = {
+          network: "en0 · 192.168.1.2/24",
+          address: "192.168.1.2",
+          broadcast: "192.168.1.255",
+        };
+        const key = { environmentId, version: "one" };
+        const packets = yield* Queue.unbounded<Buffer>();
+        const sender = yield* WakeOnLan.makeWakeSender(() =>
+          Effect.succeed({
+            environmentId,
+            config: {
+              mac: "02:33:44:55:66:77",
+              network: network.network,
+              onSelection: true,
+              onDelegation: false,
+            },
+            checkCurrent: Effect.void,
+            answers: Effect.succeed(false),
+          }),
+        ).pipe(
+          Effect.provideService(WakeOnLan.NetworkAdapter, {
+            networks: () => [network],
+            send: (_, packet) => Queue.offer(packets, packet).pipe(Effect.asVoid),
+          }),
+        );
+        const first = yield* sender.wake(key).pipe(Effect.forkScoped);
+        yield* Queue.take(packets);
+        yield* Fiber.interrupt(first);
+        yield* TestClock.adjust("2 seconds");
+        expect(yield* Queue.size(packets)).toBe(0);
+        expect((yield* Effect.flip(sender.wake(key))).message).toContain("just sent");
+        yield* TestClock.adjust("8 seconds");
+        const retry = yield* sender.wake(key).pipe(Effect.flip, Effect.forkScoped);
+        yield* Queue.take(packets);
+        yield* TestClock.adjust("40 seconds");
+        expect((yield* Fiber.join(retry)).message).toContain("No response");
+        expect(yield* Queue.size(packets)).toBe(1);
+      }),
+    ),
+);
+
+it.effect(
+  "wakes through a down T3 Connect tunnel but refuses an authorization or certificate failure",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const b = yield* serveB(box);
+        const relay = "https://prod-test.t3coderelay.com";
+        const live = yield* HttpClient.HttpClient.pipe(Effect.provide(FetchHttpClient.layer));
+        const gatewayError = (status: number, body: string) =>
+          new Response(body, { status, headers: { "cf-ray": "test" } });
+        let response = gatewayError(502, "Bad Gateway");
+        const http = HttpClient.make((request) => {
+          if (request.url.startsWith(b.url + "/")) return live.execute(request);
+          return Effect.succeed(HttpClientResponse.fromWeb(request, response.clone()));
+        });
+        const network = {
+          network: "en0 · 192.168.1.2/24",
+          address: "192.168.1.2",
+          broadcast: "192.168.1.255",
+        };
+        const packets = yield* Queue.unbounded<Buffer>();
+        const ctx = yield* layerLinkingEnvironment(
+          laptop,
+          undefined,
+          undefined,
+          undefined,
+          Layer.succeed(HttpClient.HttpClient, http),
+        ).pipe(
+          Layer.build,
+          Effect.provideService(WakeOnLan.NetworkAdapter, {
+            networks: () => [network],
+            send: (_, packet) => Queue.offer(packets, packet).pipe(Effect.asVoid),
+          }),
+        );
+        const links = Context.get(ctx, PeerLinks.PeerLinks);
+        const sql = Context.get(ctx, SqlClient.SqlClient);
+        const environmentId = box.environmentId;
+        yield* linkTo(links, b);
+        yield* sql`UPDATE peer_environment_links SET urls_json = ${JSON.stringify([relay])}`;
+        yield* links.saveWake({
+          environmentId,
+          config: {
+            mac: "02:11:22:33:44:55",
+            network: network.network,
+            onSelection: true,
+            onDelegation: true,
+          },
+        });
+        for (const status of [401, 403, 525, 526, 530]) {
+          response = gatewayError(status, status === 530 ? "error code: 1016" : "Rejected");
+          expect((yield* Effect.flip(links.wake(environmentId, "selection"))).reason).toBe(
+            "wake_failed",
+          );
+        }
+        // A 502 from an unrelated proxy must not be enough to wake the machine.
+        response = gatewayError(502, "Bad Gateway");
+        yield* sql`UPDATE peer_environment_links SET urls_json = ${JSON.stringify(["https://t3coderelay.com.example"])}`;
+        expect((yield* Effect.flip(links.wake(environmentId, "selection"))).reason).toBe(
+          "wake_failed",
+        );
+        expect(yield* Queue.size(packets)).toBe(0);
+        // Replay the gateway failure as the PC sleeps, then its tunnel reconnects.
+        yield* sql`UPDATE peer_environment_links SET urls_json = ${JSON.stringify([relay])}`;
+        const wake = yield* links.wake(environmentId, "delegation").pipe(Effect.forkScoped);
+        const sent = Effect.raceFirst(Queue.take(packets), Fiber.join(wake));
+        expect(yield* sent).toHaveLength(102);
+        response = gatewayError(530, "error code: 1033");
+        yield* TestClock.adjust("1 second");
+        expect(yield* sent).toHaveLength(102);
+        response = Response.json(box);
+        yield* TestClock.adjust("1 second");
+        yield* Fiber.join(wake);
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("rejects foreign LANs and identity changes, and clears wake settings on re-pair", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const b = yield* serveB(box);
+      const other = yield* serveApart(descriptorOf("environment-other", "Other"));
+      const [network] = WakeOnLan.wakeNetworks({
+        en0: [
+          {
+            address: "192.168.5.66",
+            family: "IPv4",
+            netmask: "255.255.255.192",
+            internal: false,
+            cidr: "192.168.5.66/26",
+            mac: "00:11:22:33:44:55",
+          },
+        ],
+      });
+      expect(network?.broadcast).toBe("192.168.5.127");
+      const a = yield* makeA(laptop).pipe(
+        Effect.provideService(WakeOnLan.NetworkAdapter, {
+          networks: () => [network!],
+          send: () => Effect.die("unexpected broadcast"),
+        }),
+      );
+      const pair = Effect.gen(function* () {
+        const code = yield* b.auth.issuePairingCredential({ access: "auto", purpose: "peer-link" });
+        yield* a.links.link({ url: b.url, pairingCode: code.credential, access: "auto" });
+      });
+      yield* pair;
+      const environmentId = box.environmentId;
+      const config = {
+        mac: "02:11:22:33:44:55",
+        network: network!.network,
+        onSelection: true,
+        onDelegation: false,
+      };
+      for (const invalid of [
+        { mac: "ff:ff:ff:ff:ff:ff" },
+        { mac: "00:00:00:00:00:00" },
+        { mac: "bad" },
+        { network: "203.0.113.255" },
+      ]) {
+        expect(
+          (yield* Effect.flip(
+            a.links.saveWake({ environmentId, config: { ...config, ...invalid } }),
+          )).reason,
+        ).toBe("wake_failed");
+      }
+      expect((yield* Effect.flip(a.links.wake(environmentId, "manual"))).reason).toBe(
+        "wake_failed",
+      );
+      yield* a.links.saveWake({ environmentId, config });
+      expect((yield* Effect.flip(a.links.wake(environmentId, "delegation"))).reason).toBe(
+        "wake_failed",
+      );
+      const release = yield* Deferred.make<void>();
+      const slow = yield* serveRaw(() =>
+        Deferred.await(release).pipe(Effect.as(HttpServerResponse.empty({ status: 503 }))),
+      );
+      yield* Effect.addFinalizer(() => Deferred.succeed(release, undefined));
+      yield* a.sql`UPDATE peer_environment_links SET urls_json = ${JSON.stringify([slow, b.url])}`;
+      yield* a.links.wake(environmentId, "selection");
+      yield* a.sql`UPDATE peer_environment_links SET urls_json = ${JSON.stringify([other.url])}`;
+      expect((yield* Effect.flip(a.links.wake(environmentId, "selection"))).message).toContain(
+        "incompatible",
+      );
+      expect(yield* Ref.get(other.bearers)).toEqual([]);
+      yield* a.sql`UPDATE peer_environment_links SET urls_json = ${JSON.stringify([b.url])}`;
+      yield* Ref.set(b.asleep, true);
+      const pending = yield* a.links
+        .wake(environmentId, "selection")
+        .pipe(Effect.flip, Effect.forkScoped);
+      yield* Queue.take(b.unanswered);
+      yield* a.links.saveWake({ environmentId, config: null });
+      yield* TestClock.adjust("3 seconds");
+      expect((yield* Fiber.join(pending)).message).toContain("changed");
+      yield* Ref.set(b.asleep, false);
+      yield* a.links.saveWake({ environmentId, config });
+      yield* pair;
+      expect((yield* a.links.wakeInfo).settings[0]?.config).toBeNull();
+      yield* a.links.saveWake({ environmentId, config });
+      yield* TestClock.adjust("31 days");
+      expect((yield* Effect.flip(a.links.wake(environmentId, "manual"))).reason).toBe("expired");
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

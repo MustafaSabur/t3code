@@ -5493,6 +5493,8 @@
       }
     ]
   ],
+  "6561d2e08e7bddc1": ["Slutförda väckningsbegäranden (", ["count"], ")"],
+  "4a2e9ebdfa41b628": ["Väckningsförsök (", ["count"], ")"],
   "89170f30e5543893": [
     [
       "count",
@@ -7860,6 +7862,18 @@
   "87bf9917a9349f91": [["hours"], " h ", ["minutes"], " min"],
   "16fdda75ed209332": "Miljön har ingen session.",
   "73697a9ce78c8797": "Källmiljön är inte ansluten.",
+  "caeadaea3b3a6557": "Wake-on-LAN",
+  "b574028d835696e2": "MAC-adress för Ethernet",
+  "8cd508ce6d276635": "Avsändarnätverk",
+  "c33fe1389b7d8117": "Välj ett tillgängligt nätverk på den sändande datorn.",
+  "74507ed8b829261e": "Väck vid val",
+  "0b89e216e593911e": "Väck för delegerade uppgifter",
+  "6858327f670ab16c": "Inaktivera Wake-on-LAN",
+  "a88a5f313dac798f": "Sparat",
+  "b54309550dfbf9b2": "Datorn svarade.",
+  "1a4c185243d4f328": ["Väcker ", ["label"], "…"],
+  "756cbd11aa92383b": ["Väck ", ["label"]],
+  "8baed3f91b21fb5c": ["Skicka från ", ["sender"], " på samma lokala nätverk som måldatorn."],
   "a4737907fab5726a": "Mappen för trådar utan projekt har inte nått den här enheten än. Försök igen.",
   "c4b7304c1507325a": [
     [
@@ -9790,6 +9804,20 @@
       }
     ]
   ],
+  "8596ebfea0620276": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Väckte en länkad miljö",
+        "declined": "Avböjde att väcka en länkad miljö",
+        "failed": "Det gick inte att väcka en länkad miljö",
+        "inProgress": "Väcker en länkad miljö",
+        "other": "Väcker en länkad miljö",
+        "stopped": "Avbröt väckningen av en länkad miljö"
+      }
+    ]
+  ],
   "ea854dbad6af20c2": [
     [
       "status",
@@ -10337,6 +10365,7 @@
   "71eba0368e8e3de1": "Läs miljöinställningar",
   "4feb18d51be76d7b": "Lista länkade miljöer",
   "5c45e4a749201072": "Be om att länka en miljö",
+  "b98eacf61350d08b": "Väck en länkad miljö",
   "a8522353343a1b62": "Glöm en länkad miljö",
   "4dd1e2dd1d52ded5": "Uppdatera miljöinställningar",
   "ed540e076c53684e": "Läs teman",

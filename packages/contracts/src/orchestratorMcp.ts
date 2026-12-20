@@ -887,6 +887,7 @@ export type OrchestratorMcpThreadHandoffResult = typeof OrchestratorMcpThreadHan
 export const OrchestratorMcpEnvironmentLink = Schema.Struct({
   environmentId: EnvironmentId,
   label: Schema.String,
+  wakeOnDelegation: Schema.optionalKey(Schema.Boolean),
   /** Whether it answered just now. An expired link must be linked again there. */
   status: Schema.Literals(["reachable", "unreachable", "expired"]),
   /** The most the linked environment lets this one's agents do there. */
@@ -1170,6 +1171,12 @@ export const OrchestratorMcpEnvironmentLinkResult = Schema.Union([
   }),
 ]);
 export type OrchestratorMcpEnvironmentLinkResult = typeof OrchestratorMcpEnvironmentLinkResult.Type;
+
+export const OrchestratorMcpEnvironmentWakeInput = Schema.Struct({
+  environmentId: EnvironmentId.annotate({
+    description: "The linked environment to wake, from t3_environment_links.",
+  }),
+});
 
 export const OrchestratorMcpEnvironmentUnlinkInput = Schema.Struct({
   environmentId: EnvironmentId.annotate({

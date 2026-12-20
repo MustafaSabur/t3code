@@ -3,6 +3,37 @@ import * as Schema from "effect/Schema";
 import { AuthEnvironmentScope, AuthMcpClientAccess } from "./auth.ts";
 import { EnvironmentId, ThreadId, TrimmedNonEmptyString, TurnItemId } from "./baseSchemas.ts";
 
+export const PeerWakeConfig = Schema.Struct({
+  mac: TrimmedNonEmptyString,
+  network: TrimmedNonEmptyString,
+  onSelection: Schema.Boolean,
+  onDelegation: Schema.Boolean,
+});
+export type PeerWakeConfig = typeof PeerWakeConfig.Type;
+
+export const PeerWakeSettings = Schema.Struct({
+  environmentId: EnvironmentId,
+  config: Schema.NullOr(PeerWakeConfig),
+});
+export type PeerWakeSettings = typeof PeerWakeSettings.Type;
+export const PeerWakeInfo = Schema.Struct({
+  networks: Schema.Array(Schema.String),
+  settings: Schema.Array(
+    Schema.Struct({
+      ...PeerWakeSettings.fields,
+      label: Schema.String,
+      readOnly: Schema.Boolean,
+      expiresAt: Schema.DateTimeUtc,
+    }),
+  ),
+});
+export type PeerWakeInfo = typeof PeerWakeInfo.Type;
+export const PeerWakeRequest = Schema.Struct({
+  environmentId: EnvironmentId,
+  trigger: Schema.Literals(["manual", "selection"]),
+});
+export const PeerWakeResult = Schema.Struct({ environmentId: EnvironmentId });
+
 /**
  * A link from this environment to another one (the peer). This environment
  * signed in to the peer's `/mcp` as an outside agent, with a pairing code from
@@ -19,6 +50,7 @@ export const PeerLink = Schema.Struct({
   expiresAt: Schema.DateTimeUtc,
   lastReachedAt: Schema.NullOr(Schema.DateTimeUtc),
   lastError: Schema.NullOr(Schema.String),
+  wakeOnDelegation: Schema.optionalKey(Schema.Boolean),
 });
 export type PeerLink = typeof PeerLink.Type;
 
@@ -80,6 +112,7 @@ export class PeerLinkError extends Schema.TaggedError<PeerLinkError>()("PeerLink
     "pairing_rejected",
     "expired",
     "unknown_link",
+    "wake_failed",
     "storage",
     "disabled",
   ]),

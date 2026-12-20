@@ -1,4 +1,4 @@
-import { useAtomValue } from "@effect/atom-react";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
   linkBackBlockLabel,
   linkBatchFailureLabel,
@@ -16,19 +16,29 @@ import {
   type AuthMcpClientAccess,
   type EnvironmentId,
   type PeerLinkSummary,
+  type PeerWakeConfig,
+  type PeerWakeInfo,
 } from "@t3tools/contracts";
 import {
   isAtomCommandInterrupted,
   atomCommandFailureMessage,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { peerLinkHealth, type PeerLinkHealth } from "@t3tools/client-runtime/state/peerLinks";
+import {
+  wakeLabels,
+  wakeFromLabel,
+  wakingLabel,
+  initialWakeConfig,
+  wakeSenderAvailable,
+  peerLinkHealth,
+  type PeerLinkHealth,
+} from "@t3tools/client-runtime/state/peerLinks";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import { PlusIcon } from "lucide-react";
-import { getMessages, T, useGT, useMessages, Var, plural, part } from "gt-react";
-import { type ReactNode, useId, useRef, useState } from "react";
+import { msg, getMessages, T, useGT, useMessages, Var, plural, part } from "gt-react";
+import { type ReactNode, useContext, useId, useRef, useState } from "react";
 import { textDirection } from "../../textDirection";
 
 import { requestConfirmDialog } from "~/confirmDialog";
@@ -51,6 +61,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { accessConfig } from "../auth/ConnectAgentSurface";
 import { ConnectionStatusDot } from "../ConnectionStatusDot";
 import { Button } from "../ui/button";
+import { Radio, RadioGroup } from "../ui/radio-group";
 import { Checkbox } from "../ui/checkbox";
 import {
   Dialog,
@@ -191,6 +202,7 @@ function LinkedEnvironmentRow({
   const m = useMessages();
   const nowMinute = useNowMinute();
   const health = peerLinkHealth(link, DateTime.makeUnsafe(nowMinute));
+  const source = useEnvironment(environmentId);
   const canUnlink = useAtomValue(peerLinkEnvironment.unlink.permissionAtom(environmentId));
   const { busy, forget } = useForgetPeerLink(environmentId, link);
   const status = peerLinkStatusText(health, gt);
@@ -223,6 +235,9 @@ function LinkedEnvironmentRow({
         </div>
         {canUnlink ? (
           <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto sm:justify-end">
+            {source && health.kind !== "expired" && wakeSenderAvailable(source) ? (
+              <WakeDialog sender={environmentId} name={source.label} link={link} />
+            ) : null}
             <Button
               size="xs"
               variant="destructive-outline"
@@ -235,6 +250,177 @@ function LinkedEnvironmentRow({
         ) : null}
       </div>
     </div>
+  );
+}
+
+export function WakeDialog({
+  sender,
+  name,
+  link,
+}: {
+  sender: EnvironmentId;
+  name: string;
+  link: PeerLinkSummary;
+}) {
+  const [open, setOpen] = useState(false);
+  const m = useMessages();
+  const labels = wakeLabels(m);
+  const registry = useContext(RegistryContext);
+  const settings = peerLinkEnvironment.wakeInfo({ environmentId: sender, input: {} });
+  const info = useEnvironmentQuery(open ? settings : null);
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        // The composer may already have the sender's previous network cached.
+        if (next && !registry.get(settings).waiting) registry.refresh(settings);
+        setOpen(next);
+      }}
+    >
+      <DialogTrigger
+        render={
+          <Button size="xs" variant="outline">
+            {labels.title}
+          </Button>
+        }
+      />
+      <DialogPopup className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>
+            {labels.title} · {link.label}
+          </DialogTitle>
+          <DialogDescription>{wakeFromLabel(name, m)}</DialogDescription>
+        </DialogHeader>
+        {open && info.data && !info.isPending && !info.error ? (
+          <WakeForm sender={sender} link={link} info={info.data} close={() => setOpen(false)} />
+        ) : (
+          <DialogPanel>{info.error ?? m(msg("Loading…"))}</DialogPanel>
+        )}
+      </DialogPopup>
+    </Dialog>
+  );
+}
+
+function WakeForm({
+  sender,
+  link,
+  info,
+  close,
+}: {
+  sender: EnvironmentId;
+  link: PeerLinkSummary;
+  info: PeerWakeInfo;
+  close: () => void;
+}) {
+  const registry = useContext(RegistryContext);
+  const m = useMessages();
+  const labels = wakeLabels(m);
+  const saved =
+    info.settings.find((item) => item.environmentId === link.environmentId)?.config ?? null;
+  const [draft, setDraft] = useState(() => initialWakeConfig(saved, info.networks));
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  const update = (value: PeerWakeConfig) => {
+    setStatus(null);
+    setDraft(value);
+  };
+  const submit = async (value: PeerWakeConfig | null | "wake") => {
+    setBusy(true);
+    setStatus(value === "wake" ? { ok: true, text: wakingLabel(link.label, m) } : null);
+    const result = await peerLinkEnvironment.action(registry, sender, link.environmentId, value, m);
+    setBusy(false);
+    if (result.ok && value !== "wake") close();
+    else setStatus(result);
+  };
+  const unchanged =
+    saved &&
+    saved.mac === draft.mac &&
+    saved.network === draft.network &&
+    saved.onSelection === draft.onSelection &&
+    saved.onDelegation === draft.onDelegation;
+  const available = info.networks.includes(draft.network);
+  return (
+    <>
+      <DialogPanel>
+        <div className="space-y-4 text-sm">
+          <label className="block space-y-1.5">
+            <span>{labels.mac}</span>
+            <Input
+              value={draft.mac}
+              placeholder="00:11:22:33:44:55"
+              nativeInput
+              disabled={busy}
+              autoComplete="off"
+              spellCheck={false}
+              onChange={(event) => update({ ...draft, mac: event.target.value })}
+            />
+          </label>
+          <fieldset className="space-y-2">
+            <legend>{labels.network}</legend>
+            <RadioGroup
+              value={draft.network}
+              disabled={busy}
+              onValueChange={(network) => update({ ...draft, network })}
+            >
+              {info.networks.map((network) => (
+                <label key={network} className="flex items-center gap-2">
+                  <Radio value={network} />
+                  {network}
+                </label>
+              ))}
+            </RadioGroup>
+            {available ? null : (
+              <p className="text-muted-foreground text-xs">{labels.unavailable}</p>
+            )}
+          </fieldset>
+          <label className="flex items-center gap-2">
+            <Checkbox
+              disabled={busy}
+              checked={draft.onSelection}
+              onCheckedChange={(onSelection) => update({ ...draft, onSelection })}
+            />
+            {labels.selection}
+          </label>
+          <label className="flex items-center gap-2">
+            <Checkbox
+              disabled={busy || link.access === "read-only"}
+              checked={draft.onDelegation}
+              onCheckedChange={(onDelegation) => update({ ...draft, onDelegation })}
+            />
+            {labels.delegation}
+          </label>
+          {status ? (
+            <p role="status" className={status.ok ? "text-muted-foreground" : "text-destructive"}>
+              {status.text}
+            </p>
+          ) : null}
+        </div>
+      </DialogPanel>
+      <DialogFooter>
+        {saved ? (
+          <Button disabled={busy} size="sm" variant="ghost" onClick={() => void submit(null)}>
+            {labels.clear}
+          </Button>
+        ) : null}
+        {saved ? (
+          <Button
+            disabled={busy || !unchanged}
+            size="sm"
+            variant="outline"
+            onClick={() => void submit("wake")}
+          >
+            {labels.now}
+          </Button>
+        ) : null}
+        <Button
+          size="sm"
+          disabled={busy || !available || !draft.mac.trim() || !!unchanged}
+          onClick={() => void submit(draft)}
+        >
+          {labels.save}
+        </Button>
+      </DialogFooter>
+    </>
   );
 }
 

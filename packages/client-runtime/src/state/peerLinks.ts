@@ -1,5 +1,8 @@
 import {
   type EnvironmentId,
+  type PeerWakeConfig,
+  type PeerWakeInfo,
+  PeerLinkError,
   isMovedThreadId,
   linkOriginIsFenced,
   type OrchestrationV2ThreadShell,
@@ -9,13 +12,16 @@ import {
   type ServerConfig,
   WS_METHODS,
 } from "@t3tools/contracts";
+import { msg, type M } from "gt-i18n";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 
-import type { EnvironmentRegistry } from "../connection/registry.ts";
+import type { EnvironmentPresentation } from "../connection/presentation.ts";
+import { EnvironmentRegistry } from "../connection/registry.ts";
 import {
   lazyScopedThreadKeySet,
   parseScopedThreadKey,
@@ -31,6 +37,10 @@ import { type EnvironmentCatalogState, environmentTurnedOff } from "./connection
 import { type EnvironmentThreadShell, threadRuntimeIsActive } from "./models.ts";
 import {
   createEnvironmentRpcCommand,
+  createRuntimeCommand,
+  runAtomCommand,
+  atomCommandFailureMessage,
+  awaitAtomResult,
   createEnvironmentRpcQueryAtomFamily,
   followStreamInEnvironment,
 } from "./runtime.ts";
@@ -47,9 +57,61 @@ const threadViewKey = ({ environmentId, input }: LinkedThreadViewTarget) =>
     input: { environmentId: input.environmentId, threadId: input.threadId },
   });
 
+export const wakeLabels = (m: M) => ({
+  title: m(msg("Wake-on-LAN")),
+  mac: m(msg("Ethernet MAC address")),
+  network: m(msg("Sending network")),
+  unavailable: m(msg("Select an available network on the sending machine.")),
+  selection: m(msg("Wake when selected")),
+  delegation: m(msg("Wake for delegated tasks")),
+  clear: m(msg("Disable Wake-on-LAN")),
+  save: m(msg("Save")),
+  now: m(msg("Wake now")),
+  saved: m(msg("Saved")),
+  ready: m(msg("The machine answered.")),
+});
+export const wakingLabel = (label: string, m: M) => m(msg`Waking ${{ label }}…`);
+export const wakeActionLabel = (label: string, m: M) => m(msg`Wake ${{ label }}`);
+export const wakeFromLabel = (sender: string, m: M) =>
+  m(msg`Send from ${{ sender }} on the same LAN as the target.`);
+
+export function initialWakeConfig(
+  config: PeerWakeConfig | null,
+  networks: readonly string[],
+): PeerWakeConfig {
+  return (
+    config ?? {
+      mac: "",
+      network: networks.length === 1 ? networks[0]! : "",
+      onSelection: false,
+      onDelegation: false,
+    }
+  );
+}
+
+export const wakeSenderAvailable = (presentation: EnvironmentPresentation | undefined | null) =>
+  presentation?.connection.phase === "connected" &&
+  presentation.serverConfig?.environment.capabilities.peerWake === true &&
+  presentation.serverConfig.managedPolicy?.limits?.linkedEnvironments !== false;
+
+export function canWakeSelection(target: EnvironmentPresentation | undefined) {
+  return (
+    target?.entry.enabled === true &&
+    !target.connection.awaitingApproval &&
+    target.refusedRouteIds.length === 0 &&
+    (target.connection.phase === "connecting" || target.connection.phase === "reconnecting")
+  );
+}
+
 export function createPeerLinkEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
 ) {
+  const wakeInfo = createEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "peer-wake:settings",
+    tag: WS_METHODS.peerWakeInfo,
+    idleTtlMs: 0,
+    staleTimeMs: 0,
+  });
   const list = createEnvironmentRpcQueryAtomFamily(runtime, {
     label: "environment-data:peer-links:list",
     tag: WS_METHODS.peerLinksList,
@@ -64,6 +126,7 @@ export function createPeerLinkEnvironmentAtoms<R, E>(
   });
   const refreshLinks = (registry: AtomRegistry.AtomRegistry, environmentId: EnvironmentId) =>
     Effect.sync(() => {
+      registry.refresh(wakeInfo({ environmentId, input: {} }));
       registry.refresh(list({ environmentId, input: {} }));
       registry.refresh(names({ environmentId, input: {} }));
     });
@@ -118,7 +181,157 @@ export function createPeerLinkEnvironmentAtoms<R, E>(
       (refresh) => refresh(stream),
     ).pipe(Atom.setIdleTTL(0), Atom.withLabel(`environment-data:peer-links:thread-view:${key}`));
   });
+  const wake = createEnvironmentRpcCommand(runtime, {
+    label: "peer-wake:wake",
+    tag: WS_METHODS.peerWake,
+    onSuccess: ({ environmentId }, registry) =>
+      Effect.sync(() => registry.refresh(list({ environmentId, input: {} }))),
+  });
+  const saveWake = createEnvironmentRpcCommand(runtime, {
+    label: "peer-wake:save",
+    tag: WS_METHODS.peerWakeSave,
+    onSuccess: ({ environmentId }, registry) => refreshLinks(registry, environmentId),
+  });
+
+  const action = async (
+    registry: AtomRegistry.AtomRegistry,
+    sender: EnvironmentId,
+    environmentId: EnvironmentId,
+    value: PeerWakeConfig | null | "wake",
+    m: M,
+  ) => {
+    const options = { reportFailure: false, reportDefect: false };
+    const result =
+      value === "wake"
+        ? await runAtomCommand(
+            registry,
+            wake,
+            { environmentId: sender, input: { environmentId, trigger: "manual" } },
+            options,
+          )
+        : await runAtomCommand(
+            registry,
+            saveWake,
+            { environmentId: sender, input: { environmentId, config: value } },
+            options,
+          );
+    const labels = wakeLabels(m);
+    return result._tag === "Failure"
+      ? { ok: false, text: atomCommandFailureMessage(result, m) }
+      : { ok: true, text: value === "wake" ? labels.ready : labels.saved };
+  };
+  const sources = (
+    presentations: Atom.Atom<ReadonlyMap<EnvironmentId, EnvironmentPresentation>>,
+  ) => {
+    const senders = Atom.make((get) =>
+      [...get(presentations)].flatMap(([id, host]) =>
+        wakeSenderAvailable(host) && get(wake.permissionAtom(id)) ? [id] : [],
+      ),
+    );
+    // Give the command palette and the picker the same preferred sender. When the Mac
+    // travels, a second configured host may still be on the PC's home LAN.
+    const chooseTargets = (
+      hosts: readonly { sender: EnvironmentId; info: PeerWakeInfo | null }[],
+    ) => {
+      const result = new Map<
+        EnvironmentId,
+        {
+          sender: EnvironmentId;
+          label: string;
+          onSelection: boolean;
+          available: boolean;
+        }
+      >();
+      const now = DateTime.nowUnsafe();
+      for (const { sender, info } of hosts) {
+        if (!info) continue;
+        for (const item of info.settings) {
+          if (!item.config || DateTime.isLessThanOrEqualTo(item.expiresAt, now)) continue;
+          const previous = result.get(item.environmentId);
+          const { onSelection, network } = item.config;
+          const available = info.networks.includes(network);
+          if (
+            !previous ||
+            (previous.onSelection !== onSelection ? onSelection : available && !previous.available)
+          ) {
+            result.set(item.environmentId, { sender, label: item.label, onSelection, available });
+          }
+        }
+      }
+      return result;
+    };
+    const targets = Atom.make((get) =>
+      chooseTargets(
+        get(senders).map((sender) => ({
+          sender,
+          info: AsyncResult.getOrElse(
+            get(wakeInfo({ environmentId: sender, input: {} })),
+            () => null,
+          ),
+        })),
+      ),
+    ).pipe(Atom.withLabel("peer-wake:targets"));
+    const select = createRuntimeCommand(runtime, {
+      label: "peer-wake:select",
+      execute: Effect.fn("PeerWake.select")(function* (
+        id: EnvironmentId,
+        registry: AtomRegistry.AtomRegistry,
+      ) {
+        if (!canWakeSelection(registry.get(presentations).get(id))) return;
+        const known = registry.get(targets).get(id);
+        const configs = yield* Effect.forEach(
+          registry.get(senders),
+          (sender) =>
+            awaitAtomResult(registry, wakeInfo({ environmentId: sender, input: {} })).pipe(
+              Effect.timeoutOption("3 seconds"),
+              Effect.orElseSucceed(() => Option.none<PeerWakeInfo>()),
+              Effect.map((info) => ({ sender, info: Option.getOrNull(info) })),
+            ),
+          { concurrency: "unbounded" },
+        );
+        if (!canWakeSelection(registry.get(presentations).get(id))) return;
+        const chosen = chooseTargets(configs).get(id);
+        if (!chosen?.onSelection) {
+          if (known?.onSelection)
+            return yield* new PeerLinkError({
+              reason: "wake_failed",
+              message: "The wake sender is unavailable. Check the link and retry.",
+            });
+          return;
+        }
+        const { sender } = chosen;
+        yield* wake.run(registry, {
+          environmentId: sender,
+          input: { environmentId: id, trigger: "selection" },
+        });
+        const connections = yield* EnvironmentRegistry;
+        yield* connections.retryNow(id);
+        const ready = yield* connections.stateChanges(id).pipe(
+          Stream.filter((s) => s.phase === "connected" || s.phase === "blocked" || !s.desired),
+          Stream.runHead,
+          Effect.timeoutOption("15 seconds"),
+        );
+        if (
+          Option.isNone(ready) ||
+          Option.isNone(ready.value) ||
+          ready.value.value.phase !== "connected"
+        )
+          return yield* new PeerLinkError({
+            reason: "wake_failed",
+            message:
+              "The machine answered, but this device could not connect. Check the route and sign-in, then retry.",
+          });
+      }),
+    });
+    return { targets, select };
+  };
+
   return {
+    wakeInfo,
+    action,
+    wake,
+    saveWake,
+    sources,
     list,
     names,
     /**

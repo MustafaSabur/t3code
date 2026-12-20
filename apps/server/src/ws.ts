@@ -4280,6 +4280,10 @@ const layerWsRpc = (
           [WS_METHODS.serverGetStorageCleanupReport]: () => storageCleanup.reports,
           [WS_METHODS.serverGetDatabaseStorage]: () => databaseStorage.status,
           [WS_METHODS.serverReclaimDatabaseSpace]: () => databaseStorage.requestReclaim,
+          [WS_METHODS.peerWakeInfo]: () => peerLinks.wakeInfo,
+          [WS_METHODS.peerWakeSave]: (input) => peerLinks.saveWake(input),
+          [WS_METHODS.peerWake]: ({ environmentId, trigger }) =>
+            peerLinks.wake(environmentId, trigger).pipe(Effect.as({ environmentId })),
           [WS_METHODS.peerLinksList]: (_input) =>
             peerLinks.list.pipe(Effect.map((links) => ({ links }))),
           [WS_METHODS.peerLinksNames]: (_input) =>

@@ -762,6 +762,13 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "environment-wake": {
+      const count = countEntities(entityIds("environmentId"));
+      label = done
+        ? resolve(msg`Wake requests completed (${{ count }})`)
+        : resolve(msg`Wake requests attempted (${{ count }})`);
+      break;
+    }
     case "environment-unlink": {
       const count = countEntities(entityIds("environmentId"));
       label = done
