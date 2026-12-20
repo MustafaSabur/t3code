@@ -25,6 +25,7 @@ import { useEnvironmentsWithScope } from "./session";
 import { useAtomCommand } from "./use-atom-command";
 
 export const peerLinkEnvironment = createPeerLinkEnvironmentAtoms(connectionAtomRuntime);
+export const peerWake = peerLinkEnvironment.sources(environmentPresentations.presentationsAtom);
 
 /** Each environment's link list as the settings list loads it, in the order of the ids. */
 export const peerLinkListsAtom = environmentAtomList("peer-links:lists", (environmentId) =>

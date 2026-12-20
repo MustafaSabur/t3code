@@ -1,3 +1,6 @@
+import * as WakeOnLan from "./WakeOnLan.ts";
+import * as TestClock from "effect/testing/TestClock";
+import * as Fiber from "effect/Fiber";
 import * as DocumentText from "../provider/DocumentText.ts";
 import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -1186,6 +1189,70 @@ const setupDelegation = (options?: {
     yield* seedParent(a, options?.parentModelSelection);
     return { thread, b, offers, database, a };
   });
+
+it.effect("only explicit work wakes a sleeping link and resumes the original delegation once", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const network = {
+        network: "en0 · 192.168.1.24/24",
+        address: "192.168.1.24",
+        broadcast: "192.168.1.255",
+      };
+      const packets = yield* Queue.unbounded<Buffer>();
+      const { a, b, thread } = yield* setupDelegation({ access: "auto-accept-edits" }).pipe(
+        Effect.provideService(WakeOnLan.NetworkAdapter, {
+          networks: () => [network],
+          send: (_, packet) => Queue.offer(packets, packet).pipe(Effect.asVoid),
+        }),
+      );
+      const config = {
+        mac: "02-AA-00-11-22-33",
+        network: network.network,
+        onSelection: false,
+        onDelegation: true,
+      };
+      const environmentId = box.environmentId;
+      yield* a.links.saveWake({ environmentId, config });
+      expect((yield* a.links.wakeInfo).settings[0]?.config?.mac).toBe("02:aa:00:11:22:33");
+      const manual = yield* a.call("t3_environment_wake", { environmentId });
+      expect(manual.structuredContent).toEqual({ environmentId });
+      expect((yield* Effect.flip(a.links.wake(environmentId, "selection"))).reason).toBe(
+        "wake_failed",
+      );
+      yield* Ref.set(b.asleep, true);
+      const denied = yield* a.call("delegate_task", {
+        task: "Run the suite.",
+        target: { environmentId },
+        runtimeMode: "full-access",
+        clientRequestId: "over-link-limit",
+      });
+      expect(denied.isError).toBe(true);
+      expect(yield* Queue.size(b.unanswered)).toBe(0);
+      const listing = yield* a.call("t3_environment_links", {}).pipe(Effect.forkScoped);
+      yield* Queue.take(b.unanswered);
+      yield* TestClock.adjust("3 seconds");
+      const listed = yield* Fiber.join(listing);
+      expect(listed.structuredContent).toMatchObject({
+        links: [{ status: "unreachable", wakeOnDelegation: true }],
+      });
+      expect(JSON.stringify(listed.structuredContent)).not.toContain("02:aa");
+      expect(yield* Queue.size(packets)).toBe(0);
+      const task = yield* delegateToBox(a).pipe(Effect.forkScoped);
+      yield* Queue.take(b.unanswered);
+      const parallel = yield* a.links.wake(environmentId, "manual").pipe(Effect.forkScoped);
+      yield* TestClock.adjust("3 seconds");
+      const packet = yield* Queue.take(packets);
+      expect(packet.toString("hex")).toBe("ff".repeat(6) + "02aa00112233".repeat(16));
+      yield* Ref.set(b.asleep, false);
+      yield* TestClock.adjust("1 second");
+      yield* Fiber.join(parallel);
+      const delegated = yield* Fiber.join(task);
+      expect(yield* Ref.get(thread.launched)).toBe(delegated.remoteChild.threadId);
+      expect((yield* a.orchestrator.getThreadProjection(parentThreadId)).subagents).toHaveLength(1);
+      expect(yield* Queue.size(packets)).toBe(0);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
 
 it.effect("a task delegated to the box wakes the laptop's parent when it ends there", () =>
   Effect.scoped(

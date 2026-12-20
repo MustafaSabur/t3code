@@ -1026,6 +1026,8 @@
       }
     ]
   ],
+  "6561d2e08e7bddc1": ["Solicitações de ativação concluídas (", ["count"], ")"],
+  "4a2e9ebdfa41b628": ["Tentativas de ativação (", ["count"], ")"],
   "89170f30e5543893": [
     [
       "count",
@@ -3399,6 +3401,13 @@
   "87bf9917a9349f91": [["hours"], " h ", ["minutes"], " min"],
   "16fdda75ed209332": "O ambiente não tem sessão.",
   "73697a9ce78c8797": "O ambiente de origem não está conectado.",
+  "caeadaea3b3a6557": "Wake-on-LAN",
+  "b574028d835696e2": "Endereço MAC da Ethernet",
+  "8cd508ce6d276635": "Rede de envio",
+  "c33fe1389b7d8117": "Selecione uma rede disponível na máquina de envio.",
+  "74507ed8b829261e": "Ativar ao selecionar",
+  "0b89e216e593911e": "Ativar para tarefas delegadas",
+  "6858327f670ab16c": "Desativar Wake-on-LAN",
   "a4737907fab5726a": "A pasta das threads sem projeto ainda não chegou a este dispositivo. Tente novamente.",
   "6a34c0d17c259cc9": "Nenhum projeto",
   "c4b7304c1507325a": [
@@ -5365,6 +5374,20 @@
       }
     ]
   ],
+  "8596ebfea0620276": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Ambiente vinculado ativado",
+        "declined": "Ativação de um ambiente vinculado recusada",
+        "failed": "Falha ao ativar um ambiente vinculado",
+        "inProgress": "Ativando um ambiente vinculado",
+        "other": "Ativando um ambiente vinculado",
+        "stopped": "Ativação de um ambiente vinculado interrompida"
+      }
+    ]
+  ],
   "ea854dbad6af20c2": [
     [
       "status",
@@ -5889,6 +5912,7 @@
   "71eba0368e8e3de1": "Ler as preferências do ambiente",
   "4feb18d51be76d7b": "Listar os ambientes vinculados",
   "5c45e4a749201072": "Pedir para vincular um ambiente",
+  "b98eacf61350d08b": "Ativar um ambiente vinculado",
   "a8522353343a1b62": "Esquecer um ambiente vinculado",
   "4dd1e2dd1d52ded5": "Atualizar as preferências do ambiente",
   "ed540e076c53684e": "Ler os temas",
@@ -22400,6 +22424,10 @@
   "e3b21669ee91d865": "Células mistas mantêm a taxa de cada ambiente até você editá-las.",
   "c85fc464592e4a64": ["Não salvo · ", ["error"]],
   "a88a5f313dac798f": "Salvo",
+  "b54309550dfbf9b2": "A máquina respondeu.",
+  "1a4c185243d4f328": ["Ativando ", ["label"], "…"],
+  "756cbd11aa92383b": ["Ativar ", ["label"]],
+  "8baed3f91b21fb5c": ["Enviar de ", ["sender"], " na mesma rede local do destino."],
   "842d1da3568f931c": ["As alterações valem para ", ["destination"]],
   "e9c2ea712df2dc1c": "Descartar alterações pendentes",
   "a96c8598ac960564": "Descartar alterações",

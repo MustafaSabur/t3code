@@ -18,6 +18,9 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { TestClock } from "effect/testing";
+import type { EnvironmentPresentation } from "../connection/presentation.ts";
+import { AVAILABLE_CONNECTION_STATE } from "../connection/model.ts";
+import { createEnvironmentSessionAtoms } from "./session.ts";
 import { EnvironmentRegistry } from "../connection/registry.ts";
 import { EnvironmentSupervisor } from "../connection/supervisor.ts";
 import type { LinkedThreadView } from "../linkedThread.ts";
@@ -167,6 +170,113 @@ const link = (target: string, overrides: Partial<PeerLinkSummary> = {}): PeerLin
   expiresAt: DateTime.makeUnsafe("2026-12-20T00:00:00.000Z"),
   ...overrides,
 });
+
+it.effect(
+  "only an explicit selection wakes through the authorized host and waits for this client to connect",
+  () =>
+    Effect.gen(function* () {
+      const sender = id("home");
+      const pc = id("gaming-pc");
+      const calls: unknown[] = [];
+      const client = {
+        [WS_METHODS.peerWake]: (input: unknown) =>
+          Effect.sync(() => {
+            calls.push(input);
+            return { environmentId: pc };
+          }),
+      };
+      const supervisor = EnvironmentSupervisor.of({
+        target: { environmentId: sender, label: "Home" },
+        session: yield* SubscriptionRef.make(Option.some({ client })),
+      } as unknown as EnvironmentSupervisor["Service"]);
+      const environment = EnvironmentRegistry.of({
+        run: (host, effect) => {
+          expect(host).toBe(sender);
+          return Effect.provideService(effect, EnvironmentSupervisor, supervisor);
+        },
+        retryNow: (target) =>
+          Effect.sync(() => {
+            calls.push(target);
+          }),
+        stateChanges: () =>
+          Stream.make({ ...AVAILABLE_CONNECTION_STATE, desired: true, phase: "blocked" as const }),
+      } as Pick<
+        EnvironmentRegistry["Service"],
+        "run" | "retryNow" | "stateChanges"
+      > as EnvironmentRegistry["Service"]);
+      const runtime = Atom.runtime(Layer.succeed(EnvironmentRegistry, environment));
+      const links = createPeerLinkEnvironmentAtoms(runtime);
+      const host = {
+        connection: { phase: "connected" },
+        serverConfig: { environment: { capabilities: { peerWake: true } } },
+      } as EnvironmentPresentation;
+      const target = {
+        entry: { enabled: true },
+        connection: { phase: "reconnecting" },
+        refusedRouteIds: [],
+      } as unknown as EnvironmentPresentation;
+      const presentations = Atom.make(
+        new Map([
+          [sender, host],
+          [pc, target],
+        ]),
+      );
+      const { targets, select } = links.sources(presentations);
+      const session = createEnvironmentSessionAtoms(runtime).sessionStateAtom(sender);
+      const settings = {
+        environmentId: pc,
+        label: "Gaming PC",
+        expiresAt: DateTime.makeUnsafe("2100-01-01"),
+        readOnly: false,
+        config: {
+          network: "home",
+          mac: "02:11:22:33:44:55",
+          onSelection: true,
+          onDelegation: false,
+        },
+      };
+      const registry = yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          AtomRegistry.make({
+            initialValues: [
+              [
+                session,
+                AsyncResult.success({ authenticated: true, scopes: ["access:write"] }),
+                { skipInitialRun: true },
+              ],
+              [
+                links.wakeInfo({ environmentId: sender, input: {} }),
+                AsyncResult.success({ networks: ["home"], settings: [settings] }),
+                { skipInitialRun: true },
+              ],
+            ],
+          }),
+        ),
+        (registry) => Effect.sync(() => registry.dispose()),
+      );
+      yield* AtomRegistry.mount(registry, targets);
+      expect(registry.get(targets).get(pc)?.sender).toBe(sender);
+      registry.set(
+        presentations,
+        new Map([
+          [sender, host],
+          [pc, { ...target, refusedRouteIds: ["untrusted"] }],
+        ]),
+      );
+      yield* select.run(registry, pc);
+      expect(calls).toEqual([]);
+      registry.set(
+        presentations,
+        new Map([
+          [sender, host],
+          [pc, target],
+        ]),
+      );
+      // The host can reach the PC, but the client was denied. Leave the draft where it was.
+      expect((yield* Effect.flip(select.run(registry, pc))).message).toContain("could not connect");
+      expect(calls).toEqual([{ environmentId: pc, trigger: "selection" }, pc]);
+    }),
+);
 
 describe("linkThroughRoutes", () => {
   it("offers only machines another environment reaches over a full-access link that answers", () => {

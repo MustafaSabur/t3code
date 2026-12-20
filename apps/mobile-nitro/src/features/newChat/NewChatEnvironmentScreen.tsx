@@ -2,7 +2,10 @@ import { useAtomValue } from "@effect/atom-react";
 import { readRefExists } from "@t3tools/client-runtime/state/vcs";
 import { type EnvironmentId, resolveEnvironmentMachineKind } from "@t3tools/contracts";
 import { msg } from "gt-i18n";
-import { useState } from "react";
+import { wakingLabel } from "@t3tools/client-runtime/state/peerLinks";
+import { peerWake } from "../../state/peerLinks.ts";
+import { runAtomCommand, atomCommandFailureMessage } from "@t3tools/client-runtime/state/runtime";
+import { useEffect, useRef, useState } from "react";
 import { useNavigation } from "nitro-ui-navigation";
 import { Text, View } from "nitro-ui-renderer";
 
@@ -152,7 +155,29 @@ function EnvironmentPicker(props: { readonly draft: NewChatDraft }) {
   const { targets, allProjects, environmentId, project, workspaceMode } = useNewChatContext(
     props.draft,
   );
-  const select = (chosen: EnvironmentId) => {
+  const pending = useRef<AbortController | null>(null);
+  const [wakeStatus, setWakeStatus] = useState<string | null>(null);
+  const wakeTargets = useAtomValue(peerWake.targets);
+  useEffect(() => () => pending.current?.abort(), []);
+  const select = async (chosen: EnvironmentId) => {
+    pending.current?.abort();
+    const controller = new AbortController();
+    pending.current = controller;
+    setWakeStatus(null);
+    const target = targets.find((entry) => entry.environmentId === chosen);
+    if (target && !target.connected) {
+      if (wakeTargets.get(chosen)?.onSelection) setWakeStatus(wakingLabel(target.label, m));
+      const result = await runAtomCommand(appAtomRegistry, peerWake.select, chosen, {
+        signal: controller.signal,
+        reportFailure: false,
+      });
+      if (controller.signal.aborted) return;
+      if (result._tag === "Failure") {
+        setWakeStatus(atomCommandFailureMessage(result, m));
+        return;
+      }
+      setWakeStatus(null);
+    }
     if (chosen !== environmentId) {
       // The same project on the other machine, matched by title as apps/mobile falls back to.
       const match = allProjects.find(
@@ -198,13 +223,18 @@ function EnvironmentPicker(props: { readonly draft: NewChatDraft }) {
         title={target.label}
         pinned={target.pinned}
         selected={target.environmentId === environmentId}
-        onPress={() => select(target.environmentId)}
+        onPress={() => void select(target.environmentId)}
       />
     ));
   return (
     <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
       <NavigationBar title={{ text: m(msg("Environment")) }} />
       <ScrollPage paddingTop={16} paddingBottom={24} paddingHorizontal={16}>
+        {wakeStatus ? (
+          <Text fontSize={14} color={theme.muted}>
+            {wakeStatus}
+          </Text>
+        ) : null}
         {pinnedTargets.length > 0 ? (
           <View layout={{ gap: 20 }}>
             <GroupedSection

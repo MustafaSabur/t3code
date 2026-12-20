@@ -279,7 +279,7 @@ const make = Effect.gen(function* () {
 
   const delegate: RemoteDelegation["Service"]["delegate"] = Effect.fn("RemoteDelegation.delegate")(
     function* (scope, input) {
-      const parent = yield* threads.getThreadRecords(scope.thread.threadId, ["runs"]).pipe(
+      const loadParent = threads.getThreadRecords(scope.thread.threadId, ["runs"]).pipe(
         Effect.mapError(
           () =>
             // oxlint-disable-next-line t3code/require-error-cause -- MCP wire failure with no cause field; any failed read is reported as thread not found
@@ -289,6 +289,7 @@ const make = Effect.gen(function* () {
             }),
         ),
       );
+      const parent = yield* loadParent;
       const parentRun = parent.runs
         .filter(ThreadManagement.isActiveRun)
         .toSorted((left, right) => right.ordinal - left.ordinal)[0];
@@ -304,6 +305,33 @@ const make = Effect.gen(function* () {
       }
       const parentNodeId = parentRun.rootNodeId;
       const { target } = input;
+      // Modes asked for are checked against this thread. Omitted ones are left
+      // to the other side, which inherits this thread's modes capped by the
+      // link's access, so a narrower link still takes the task.
+      const runtimeMode =
+        input.runtimeMode === undefined || input.runtimeMode === "inherit"
+          ? undefined
+          : yield* resolveRuntimeMode(parent.thread.runtimeMode, input.runtimeMode);
+      const interactionMode =
+        input.interactionMode === undefined || input.interactionMode === "inherit"
+          ? undefined
+          : yield* resolveInteractionMode(parent.thread.interactionMode, input.interactionMode);
+      const checkedWake = yield* forwarding.prepareDelegation(
+        scope,
+        target.environmentId,
+        runtimeMode,
+      );
+      if (
+        checkedWake &&
+        !(yield* loadParent).runs.some(
+          (run) => run.id === parentRun.id && ThreadManagement.isActiveRun(run),
+        )
+      ) {
+        return yield* new OrchestratorMcpFailure({
+          code: "parent_not_active",
+          message: "The parent stopped while the machine was waking.",
+        });
+      }
       // The provider and model inherit as they do for a task here. Another
       // provider there has no model to inherit, so the caller names one.
       const inherited = parent.thread.modelSelection;
@@ -346,17 +374,6 @@ const make = Effect.gen(function* () {
                 ),
               ),
             ));
-      // Modes asked for are checked against this thread. Omitted ones are left
-      // to the other side, which inherits this thread's modes capped by the
-      // link's access, so a narrower link still takes the task.
-      const runtimeMode =
-        input.runtimeMode === undefined || input.runtimeMode === "inherit"
-          ? undefined
-          : yield* resolveRuntimeMode(parent.thread.runtimeMode, input.runtimeMode);
-      const interactionMode =
-        input.interactionMode === undefined || input.interactionMode === "inherit"
-          ? undefined
-          : yield* resolveInteractionMode(parent.thread.interactionMode, input.interactionMode);
       const projectId = yield* resolveRemoteProject(
         scope,
         target.environmentId,

@@ -1031,6 +1031,8 @@
       }
     ]
   ],
+  "6561d2e08e7bddc1": ["Demandes de réveil terminées (", ["count"], ")"],
+  "4a2e9ebdfa41b628": ["Tentatives de réveil (", ["count"], ")"],
   "89170f30e5543893": [
     [
       "count",
@@ -3434,6 +3436,13 @@
   "87bf9917a9349f91": [["hours"], " h ", ["minutes"], " min"],
   "16fdda75ed209332": "L’environnement n’a pas de session.",
   "73697a9ce78c8797": "L’environnement source n’est pas connecté.",
+  "caeadaea3b3a6557": "Wake-on-LAN",
+  "b574028d835696e2": "Adresse MAC Ethernet",
+  "8cd508ce6d276635": "Réseau d’envoi",
+  "c33fe1389b7d8117": "Sélectionnez un réseau disponible sur la machine émettrice.",
+  "74507ed8b829261e": "Réveiller à la sélection",
+  "0b89e216e593911e": "Réveiller pour les tâches déléguées",
+  "6858327f670ab16c": "Désactiver Wake-on-LAN",
   "a4737907fab5726a": "Le dossier des fils sans projet n’est pas encore arrivé sur cet appareil. Réessayez.",
   "6a34c0d17c259cc9": "Aucun projet",
   "c4b7304c1507325a": [
@@ -5388,6 +5397,20 @@
       }
     ]
   ],
+  "8596ebfea0620276": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Environnement lié réveillé",
+        "declined": "Réveil d’un environnement lié refusé",
+        "failed": "Échec du réveil d’un environnement lié",
+        "inProgress": "Réveil d’un environnement lié en cours",
+        "other": "Réveil d’un environnement lié en cours",
+        "stopped": "Réveil d’un environnement lié arrêté"
+      }
+    ]
+  ],
   "ea854dbad6af20c2": [
     [
       "status",
@@ -5912,6 +5935,7 @@
   "71eba0368e8e3de1": "Lire les préférences de l’environnement",
   "4feb18d51be76d7b": "Lister les environnements associés",
   "5c45e4a749201072": "Demander l’association d’un environnement",
+  "b98eacf61350d08b": "Réveiller un environnement lié",
   "a8522353343a1b62": "Oublier un environnement associé",
   "4dd1e2dd1d52ded5": "Mettre à jour les préférences de l’environnement",
   "ed540e076c53684e": "Lire les thèmes",
@@ -22491,6 +22515,14 @@
   "e3b21669ee91d865": "Les cellules mixtes gardent le tarif de chaque environnement jusqu’à ce que vous les modifiiez.",
   "c85fc464592e4a64": ["Non enregistré · ", ["error"]],
   "a88a5f313dac798f": "Enregistré",
+  "b54309550dfbf9b2": "La machine a répondu.",
+  "1a4c185243d4f328": ["Réveil de ", ["label"], "…"],
+  "756cbd11aa92383b": ["Réveiller ", ["label"]],
+  "8baed3f91b21fb5c": [
+    "Envoyer depuis ",
+    ["sender"],
+    " sur le même réseau local que la destination."
+  ],
   "842d1da3568f931c": ["Les modifications s’appliquent à ", ["destination"]],
   "e9c2ea712df2dc1c": "Abandonner les modifications en attente",
   "a96c8598ac960564": "Abandonner les modifications",

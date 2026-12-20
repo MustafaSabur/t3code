@@ -5,6 +5,8 @@ import {
   OrchestratorMcpEnvironmentLinkInput,
   OrchestratorMcpEnvironmentLinkResult,
   OrchestratorMcpEnvironmentLinksResult,
+  OrchestratorMcpEnvironmentWakeInput,
+  PeerWakeResult,
   OrchestratorMcpEnvironmentUnlinkInput,
   OrchestratorMcpEnvironmentUnlinkResult,
   OrchestratorMcpThreadHandoffInput,
@@ -356,7 +358,7 @@ const ThreadHandoffTool = Tool.make("t3_thread_handoff", {
 
 const EnvironmentLinksTool = Tool.make("t3_environment_links", {
   description:
-    "List linked environments (the user's other machines) and whether each answers now. Pass one's `environmentId` to a tool to act there; `delegate_task` takes `target.environmentId`. Expired: link it again with `t3_environment_link`.",
+    "List linked environments (the user's other machines) and whether each answers now. Pass one's `environmentId` to a tool to act there; `delegate_task` takes `target.environmentId`. If wakeOnDelegation is true, delegate_task wakes the machine automatically when targeted. Expired: link it again with `t3_environment_link`.",
   success: OrchestratorMcpEnvironmentLinksResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return",
@@ -378,6 +380,20 @@ const EnvironmentLinkTool = Tool.make("t3_environment_link", {
   dependencies: linkingDependencies,
 })
   .annotate(Tool.Title, "Link another environment")
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.OpenWorld, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWhileLinksOff);
+
+const EnvironmentWakeTool = Tool.make("t3_environment_wake", {
+  description:
+    "Wake one configured linked machine when explicitly requested. Use its environmentId. A successful response means its T3 server answered. Never wake machines for discovery.",
+  parameters: OrchestratorMcpEnvironmentWakeInput,
+  success: PeerWakeResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies: linkingDependencies,
+})
+  .annotate(Tool.Title, "Wake a linked environment")
   .annotate(Tool.Destructive, false)
   .annotate(Tool.OpenWorld, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWhileLinksOff);
@@ -417,6 +433,7 @@ export const OrchestratorToolkit = Toolkit.make(
   ThreadForceStopTool,
   EnvironmentLinksTool,
   EnvironmentLinkTool,
+  EnvironmentWakeTool,
   EnvironmentUnlinkTool,
   ThreadHandoffTool,
 );

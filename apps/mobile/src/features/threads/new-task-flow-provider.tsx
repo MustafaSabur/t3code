@@ -45,7 +45,7 @@ import { scopedProjectKey } from "../../lib/scopedEntities";
 import { useAtomValue } from "@effect/atom-react";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { projectEnvironment } from "../../state/projects";
-import { useLinkedEnvironments } from "../../state/peerLinks";
+import { peerWake, useLinkedEnvironments } from "../../state/peerLinks";
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import {
@@ -672,20 +672,51 @@ export function NewTaskFlowProvider(
   const [switchingToEnvironmentId, setSwitchingToEnvironmentId] = useState<EnvironmentId | null>(
     null,
   );
-  const latestSwitchRef = useRef<object | null>(null);
+  const wakeTargets = useAtomValue(peerWake.targets);
+  const wakeSelection = useAtomCommand(peerWake.select, { reportFailure: false });
+  const latestSwitchRef = useRef<AbortController | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- release the pending wake request when the draft closes
+  useEffect(() => () => latestSwitchRef.current?.abort(), []);
   const switchEnvironment = async (environmentId: EnvironmentId): Promise<boolean> => {
+    latestSwitchRef.current?.abort();
     if (routeDraftAwaitsProject || environmentId === selectedEnvironmentId) {
       latestSwitchRef.current = null;
       setSwitchingToEnvironmentId(null);
       return true;
     }
+    const request = new AbortController();
+    latestSwitchRef.current = request;
+    setSwitchingToEnvironmentId(environmentId);
+    if (
+      connectedEnvironments.some(
+        (entry) => entry.environmentId === environmentId && entry.connectionState !== "connected",
+      )
+    ) {
+      const current = readFlow();
+      const result = await wakeSelection(environmentId, { signal: request.signal });
+      if (request.signal.aborted) return false;
+      if (
+        result._tag === "Failure" ||
+        readFlow().projectKey !== current.projectKey ||
+        readFlow().draftKey !== current.draftKey
+      ) {
+        latestSwitchRef.current = null;
+        setSwitchingToEnvironmentId(null);
+        if (result._tag === "Failure" && !isAtomCommandInterrupted(result))
+          Dialog.alert(
+            messages(msg("Could not switch machine")),
+            errorDisplayMessage(squashAtomCommandFailure(result), messages) ??
+              messages(msg("An error occurred.")),
+          );
+        return false;
+      }
+    }
     if (!isScratchDraft) {
+      latestSwitchRef.current = null;
+      setSwitchingToEnvironmentId(null);
       selectEnvironment(environmentId);
       return true;
     }
-    const request = {};
-    latestSwitchRef.current = request;
-    setSwitchingToEnvironmentId(environmentId);
     // A triage draft takes its session along: the playbook and context files
     // exist only on the machine that prepared them.
     const { draftKey, projectKey } = readFlow();
@@ -902,7 +933,10 @@ export function NewTaskFlowProvider(
       availableScratchWorkspaceRoot(
         environment.connectionState,
         serverConfigs.get(environment.environmentId),
-      ) !== null,
+      ) !== null ||
+      (environment.connectionState === "reconnecting" &&
+        wakeTargets.get(environment.environmentId)?.onSelection &&
+        !!serverConfigs.get(environment.environmentId)?.scratchWorkspaceRoot),
   );
 
   const selectedRepositoryKey = selectedProject?.repositoryIdentity

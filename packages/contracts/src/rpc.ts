@@ -23,6 +23,10 @@ import {
   McpAppUpdateModelContextInput,
 } from "./mcpApps.ts";
 import {
+  PeerWakeInfo,
+  PeerWakeRequest,
+  PeerWakeSettings,
+  PeerWakeResult,
   PeerLink,
   PeerLinkClientPairingInput,
   PeerLinkLinkPairingInput,
@@ -660,6 +664,9 @@ export const WS_METHODS = {
   serverGetStorageCleanupReport: "server.getStorageCleanupReport",
   serverGetDatabaseStorage: "server.getDatabaseStorage",
   serverReclaimDatabaseSpace: "server.reclaimDatabaseSpace",
+  peerWakeInfo: "peerLinks.wakeInfo",
+  peerWakeSave: "peerLinks.wakeSave",
+  peerWake: "peerLinks.wake",
   peerLinksList: "peerLinks.list",
   peerLinksNames: "peerLinks.names",
   threadHandoffOptions: "threadHandoff.options",
@@ -1118,6 +1125,21 @@ const WsThreadHandoffAdoptRpc = Rpc.make(WS_METHODS.threadHandoffAdopt, {
 const WsServerReclaimDatabaseSpaceRpc = Rpc.make(WS_METHODS.serverReclaimDatabaseSpace, {
   payload: Schema.Struct({}),
   error: Schema.Union([DatabaseReclaimError, EnvironmentAuthorizationError]),
+});
+
+const WsPeerWakeInfoRpc = Rpc.make(WS_METHODS.peerWakeInfo, {
+  payload: Schema.Struct({}),
+  success: PeerWakeInfo,
+  error: Schema.Union([PeerLinkError, EnvironmentAuthorizationError]),
+});
+const WsPeerWakeSaveRpc = Rpc.make(WS_METHODS.peerWakeSave, {
+  payload: PeerWakeSettings,
+  error: Schema.Union([PeerLinkError, EnvironmentAuthorizationError]),
+});
+const WsPeerWakeRpc = Rpc.make(WS_METHODS.peerWake, {
+  payload: PeerWakeRequest,
+  success: PeerWakeResult,
+  error: Schema.Union([PeerLinkError, EnvironmentAuthorizationError]),
 });
 
 const WsPeerLinksListRpc = Rpc.make(WS_METHODS.peerLinksList, {
@@ -2826,6 +2848,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetSettingsRpc,
   WsServerReclaimDatabaseSpaceRpc,
   WsServerUpdateSettingsRpc,
+  WsPeerWakeInfoRpc,
+  WsPeerWakeSaveRpc,
+  WsPeerWakeRpc,
   WsPeerLinksListRpc,
   WsPeerLinksNamesRpc,
   WsThreadHandoffOptionsRpc,

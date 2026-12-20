@@ -55,6 +55,9 @@ const layerFixedPeerLink = (
     PeerLinks.PeerLinks.of({
       link: () => Effect.die("unused"),
       linkUnlessLinked: () => Effect.die("unused"),
+      wakeInfo: Effect.succeed({ networks: [], settings: [] }),
+      saveWake: () => Effect.die("unused"),
+      wake: () => Effect.die("unused"),
       list: Effect.succeed([]),
       names: Effect.succeed([]),
       get: () => Effect.succeedNone,

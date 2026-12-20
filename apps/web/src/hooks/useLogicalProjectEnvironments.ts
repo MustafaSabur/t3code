@@ -1,3 +1,5 @@
+import { useAtomValue } from "@effect/atom-react";
+import { peerWake } from "../state/peerLinks";
 import { availableScratchWorkspaceRoot } from "@t3tools/client-runtime/operations/projects";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
@@ -21,6 +23,7 @@ export function useLogicalProjectEnvironments(
   scratchDraft: boolean,
 ): readonly EnvironmentOption[] {
   const { environments } = useEnvironments();
+  const wakeTargets = useAtomValue(peerWake.targets);
   const allProjects = useProjects();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
@@ -43,10 +46,12 @@ export function useLogicalProjectEnvironments(
   };
   if (scratchDraft) {
     for (const environment of environments) {
-      const scratchRoot = availableScratchWorkspaceRoot(
-        environment.connection.phase,
-        environment.serverConfig,
-      );
+      const scratchRoot =
+        availableScratchWorkspaceRoot(environment.connection.phase, environment.serverConfig) ??
+        (wakeTargets.get(environment.environmentId)?.onSelection &&
+        environment.connection.phase === "reconnecting"
+          ? (environment.serverConfig?.scratchWorkspaceRoot ?? null)
+          : null);
       if (scratchRoot === null && environment.environmentId !== activeProject.environmentId)
         continue;
       const scratchProject =
