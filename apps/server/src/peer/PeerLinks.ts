@@ -221,16 +221,19 @@ const connectionCode = (cause: unknown) =>
     .map((error) => (Predicate.hasProperty(error, "code") ? error.code : undefined))
     .find(Predicate.isString);
 
-/** A sleeping PC can leave its T3 Connect gateway up while its tunnel goes down. */
-const missingForWake = Effect.fnUntraced(function* (origin: string, error: unknown) {
+const missingForWake = (error: unknown) => {
   if (certificateErrorCode(error)) return false;
   if (Cause.isTimeoutError(error)) return true;
-  if (!HttpClientError.isHttpClientError(error)) return false;
-  if (error.reason._tag === "TransportError") {
-    return ["ECONNREFUSED", "ETIMEDOUT", "EHOSTUNREACH", "UND_ERR_CONNECT_TIMEOUT"].includes(
-      connectionCode(error.reason.cause) ?? "",
-    );
-  }
+  if (!HttpClientError.isHttpClientError(error) || error.reason._tag !== "TransportError")
+    return false;
+  return ["ECONNREFUSED", "ETIMEDOUT", "EHOSTUNREACH", "UND_ERR_CONNECT_TIMEOUT"].includes(
+    connectionCode(error.reason.cause) ?? "",
+  );
+};
+
+/** The relay can still answer after the PC hosting the tunnel has gone to sleep. */
+const offlineRelay = Effect.fnUntraced(function* (origin: string, error: unknown) {
+  if (!HttpClientError.isHttpClientError(error) || certificateErrorCode(error)) return false;
   const response = error.response;
   if (!response?.headers["cf-ray"]) return false;
   const url = new URL(origin);
@@ -239,11 +242,20 @@ const missingForWake = Effect.fnUntraced(function* (origin: string, error: unkno
   // (1016), so only accept it with the missing-connector code (1033).
   if (response.status === 502) return true;
   if (response.status !== 530) return false;
+  // The HTML error page separates the label and number and may span several network reads.
+  let bytes = 0;
   return yield* response.stream.pipe(
-    Stream.take(4),
+    Stream.takeWhile((chunk) => {
+      bytes += chunk.byteLength;
+      return bytes <= 32 * 1024;
+    }),
     Stream.decodeText(),
     Stream.mkString,
-    Effect.map((body) => /\b(?:error(?: code)?[:\s]+|cf-error-code">)1033\b/iu.test(body)),
+    Effect.map(
+      (body) =>
+        /\b(?:error(?: code)?[:\s]+|cf-error-code">)1033\b/iu.test(body) ||
+        /<span data-translate="error">[^<]*<\/span>\s*<span>\s*1033\s*<\/span>/iu.test(body),
+    ),
     Effect.timeout("2 seconds"),
     Effect.orElseSucceed(() => false),
   );
@@ -350,7 +362,14 @@ const make = Effect.gen(function* () {
       // No cause: a decode error can carry the response body to the client.
       Effect.catch((error) =>
         Effect.gen(function* () {
-          if (waking && (yield* missingForWake(origin, error))) {
+          if (yield* offlineRelay(origin, error)) {
+            return yield* new PeerLinkError({
+              reason: "unreachable",
+              message:
+                "The T3 Connect tunnel is offline. Wake the computer and check that T3 Code is running and connected to T3 Connect.",
+            });
+          }
+          if (waking && missingForWake(error)) {
             return yield* new PeerLinkError({ reason: "unreachable", message: "No response." });
           }
           const failure = probeFailure(origin, error, timeout);

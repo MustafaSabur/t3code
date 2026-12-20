@@ -347,6 +347,8 @@ it.effect(
         const live = yield* HttpClient.HttpClient.pipe(Effect.provide(FetchHttpClient.layer));
         const gatewayError = (status: number, body: string) =>
           new Response(body, { status, headers: { "cf-ray": "test" } });
+        const tunnelPage = (code: number) =>
+          `<h1><span data-translate="error">Error</span>\n    <span>${code}</span></h1>`;
         let response = gatewayError(502, "Bad Gateway");
         const http = HttpClient.make((request) => {
           if (request.url.startsWith(b.url + "/")) return live.execute(request);
@@ -391,6 +393,16 @@ it.effect(
             "wake_failed",
           );
         }
+        for (const rejected of [
+          gatewayError(530, tunnelPage(1016)),
+          gatewayError(530, "<p>Request 1033</p>"),
+          new Response(tunnelPage(1033), { status: 530 }),
+        ]) {
+          response = rejected;
+          expect((yield* Effect.flip(links.wake(environmentId, "selection"))).reason).toBe(
+            "wake_failed",
+          );
+        }
         // A 502 from an unrelated proxy must not be enough to wake the machine.
         response = gatewayError(502, "Bad Gateway");
         yield* sql`UPDATE peer_environment_links SET urls_json = ${JSON.stringify(["https://t3coderelay.com.example"])}`;
@@ -400,12 +412,39 @@ it.effect(
         expect(yield* Queue.size(packets)).toBe(0);
         // Replay the gateway failure as the PC sleeps, then its tunnel reconnects.
         yield* sql`UPDATE peer_environment_links SET urls_json = ${JSON.stringify([relay])}`;
+        response = new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              for (const part of ["<html>", "<head>", "</head>", "<body>", tunnelPage(1033)]) {
+                controller.enqueue(new TextEncoder().encode(part));
+              }
+              controller.close();
+            },
+          }),
+          { status: 530, headers: { "cf-ray": "test" } },
+        );
+        const linking = yield* links
+          .link({
+            url: relay,
+            expectedEnvironmentId: environmentId,
+            expectedLabel: box.label,
+            pairingCode: "not-sent",
+            access: "auto",
+          })
+          .pipe(Effect.flip, Effect.forkScoped);
+        yield* TestClock.adjust("1 second");
+        const failure = yield* Fiber.join(linking);
+        expect(failure.message).toContain("T3 Connect tunnel is offline");
+        expect(failure.message).not.toContain("<span>");
+        expect(yield* Queue.size(packets)).toBe(0);
         const wake = yield* links.wake(environmentId, "delegation").pipe(Effect.forkScoped);
         const sent = Effect.raceFirst(Queue.take(packets), Fiber.join(wake));
         expect(yield* sent).toHaveLength(102);
-        response = gatewayError(530, "error code: 1033");
+        response = gatewayError(502, "Bad Gateway");
         yield* TestClock.adjust("1 second");
         expect(yield* sent).toHaveLength(102);
+        response = gatewayError(530, "error code: 1033");
+        yield* TestClock.adjust("1 second");
         response = Response.json(box);
         yield* TestClock.adjust("1 second");
         yield* Fiber.join(wake);
