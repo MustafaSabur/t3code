@@ -34,6 +34,7 @@ import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
@@ -220,6 +221,34 @@ const connectionCode = (cause: unknown) =>
     .map((error) => (Predicate.hasProperty(error, "code") ? error.code : undefined))
     .find(Predicate.isString);
 
+/** A sleeping PC can leave its T3 Connect gateway up while its tunnel goes down. */
+const missingForWake = Effect.fnUntraced(function* (origin: string, error: unknown) {
+  if (certificateErrorCode(error)) return false;
+  if (Cause.isTimeoutError(error)) return true;
+  if (!HttpClientError.isHttpClientError(error)) return false;
+  if (error.reason._tag === "TransportError") {
+    return ["ECONNREFUSED", "ETIMEDOUT", "EHOSTUNREACH", "UND_ERR_CONNECT_TIMEOUT"].includes(
+      connectionCode(error.reason.cause) ?? "",
+    );
+  }
+  const response = error.response;
+  if (!response?.headers["cf-ray"]) return false;
+  const url = new URL(origin);
+  if (url.protocol !== "https:" || !url.hostname.endsWith(".t3coderelay.com")) return false;
+  // A sleeping host can leave a 502 at the gateway. A 530 also covers DNS errors
+  // (1016), so only accept it with the missing-connector code (1033).
+  if (response.status === 502) return true;
+  if (response.status !== 530) return false;
+  return yield* response.stream.pipe(
+    Stream.take(4),
+    Stream.decodeText(),
+    Stream.mkString,
+    Effect.map((body) => /\b(?:error(?: code)?[:\s]+|cf-error-code">)1033\b/iu.test(body)),
+    Effect.timeout("2 seconds"),
+    Effect.orElseSucceed(() => false),
+  );
+});
+
 /** Why `origin` did not answer as T3 Code, short enough for a toast. Never echoes a body. */
 const probeFailure = (
   origin: string,
@@ -319,22 +348,16 @@ const make = Effect.gen(function* () {
       }),
       Effect.timeout(timeout),
       // No cause: a decode error can carry the response body to the client.
-      Effect.mapError((error) => {
-        if (
-          waking &&
-          !certificateErrorCode(error) &&
-          (Cause.isTimeoutError(error) ||
-            (HttpClientError.isHttpClientError(error) &&
-              error.reason._tag === "TransportError" &&
-              ["ECONNREFUSED", "ETIMEDOUT", "EHOSTUNREACH", "UND_ERR_CONNECT_TIMEOUT"].includes(
-                connectionCode(error.reason.cause) ?? "",
-              )))
-        ) {
-          return new PeerLinkError({ reason: "unreachable", message: "No response." });
-        }
-        const failure = probeFailure(origin, error, timeout);
-        return waking ? WakeOnLan.wakeError(failure.message) : failure;
-      }),
+      Effect.catch((error) =>
+        Effect.gen(function* () {
+          if (waking && (yield* missingForWake(origin, error))) {
+            return yield* new PeerLinkError({ reason: "unreachable", message: "No response." });
+          }
+          const failure = probeFailure(origin, error, timeout);
+          if (!waking) return yield* failure;
+          return yield* WakeOnLan.wakeError(failure.message);
+        }),
+      ),
     );
   };
 

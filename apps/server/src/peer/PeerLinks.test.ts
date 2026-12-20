@@ -17,6 +17,7 @@ import { Tool, Toolkit } from "effect/ai";
 import {
   FetchHttpClient,
   HttpClient,
+  HttpClientResponse,
   HttpServer,
   HttpServerRequest,
   HttpServerResponse,
@@ -32,6 +33,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import {
   descriptorOf,
   layerLinkingEnvironment,
+  linkTo,
   servePeer,
   type ServedPeer,
 } from "./PeerLinks.testkit.ts";
@@ -333,6 +335,82 @@ it.effect(
         expect(yield* Queue.size(packets)).toBe(1);
       }),
     ),
+);
+
+it.effect(
+  "wakes through a down T3 Connect tunnel but refuses an authorization or certificate failure",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const b = yield* serveB(box);
+        const relay = "https://prod-test.t3coderelay.com";
+        const live = yield* HttpClient.HttpClient.pipe(Effect.provide(FetchHttpClient.layer));
+        const gatewayError = (status: number, body: string) =>
+          new Response(body, { status, headers: { "cf-ray": "test" } });
+        let response = gatewayError(502, "Bad Gateway");
+        const http = HttpClient.make((request) => {
+          if (request.url.startsWith(b.url + "/")) return live.execute(request);
+          return Effect.succeed(HttpClientResponse.fromWeb(request, response.clone()));
+        });
+        const network = {
+          network: "en0 · 192.168.1.2/24",
+          address: "192.168.1.2",
+          broadcast: "192.168.1.255",
+        };
+        const packets = yield* Queue.unbounded<Buffer>();
+        const ctx = yield* layerLinkingEnvironment(
+          laptop,
+          undefined,
+          undefined,
+          undefined,
+          Layer.succeed(HttpClient.HttpClient, http),
+        ).pipe(
+          Layer.build,
+          Effect.provideService(WakeOnLan.NetworkAdapter, {
+            networks: () => [network],
+            send: (_, packet) => Queue.offer(packets, packet).pipe(Effect.asVoid),
+          }),
+        );
+        const links = Context.get(ctx, PeerLinks.PeerLinks);
+        const sql = Context.get(ctx, SqlClient.SqlClient);
+        const environmentId = box.environmentId;
+        yield* linkTo(links, b);
+        yield* sql`UPDATE peer_environment_links SET urls_json = ${JSON.stringify([relay])}`;
+        yield* links.saveWake({
+          environmentId,
+          config: {
+            mac: "02:11:22:33:44:55",
+            network: network.network,
+            onSelection: true,
+            onDelegation: true,
+          },
+        });
+        for (const status of [401, 403, 525, 526, 530]) {
+          response = gatewayError(status, status === 530 ? "error code: 1016" : "Rejected");
+          expect((yield* Effect.flip(links.wake(environmentId, "selection"))).reason).toBe(
+            "wake_failed",
+          );
+        }
+        // A 502 from an unrelated proxy must not be enough to wake the machine.
+        response = gatewayError(502, "Bad Gateway");
+        yield* sql`UPDATE peer_environment_links SET urls_json = ${JSON.stringify(["https://t3coderelay.com.example"])}`;
+        expect((yield* Effect.flip(links.wake(environmentId, "selection"))).reason).toBe(
+          "wake_failed",
+        );
+        expect(yield* Queue.size(packets)).toBe(0);
+        // Replay the gateway failure as the PC sleeps, then its tunnel reconnects.
+        yield* sql`UPDATE peer_environment_links SET urls_json = ${JSON.stringify([relay])}`;
+        const wake = yield* links.wake(environmentId, "delegation").pipe(Effect.forkScoped);
+        const sent = Effect.raceFirst(Queue.take(packets), Fiber.join(wake));
+        expect(yield* sent).toHaveLength(102);
+        response = gatewayError(530, "error code: 1033");
+        yield* TestClock.adjust("1 second");
+        expect(yield* sent).toHaveLength(102);
+        response = Response.json(box);
+        yield* TestClock.adjust("1 second");
+        yield* Fiber.join(wake);
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
 it.effect("rejects foreign LANs and identity changes, and clears wake settings on re-pair", () =>
