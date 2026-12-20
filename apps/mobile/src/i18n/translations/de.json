@@ -1,4 +1,7 @@
 {
+  "c4d2157f9634d10a": "Bei PR-Aktivität wecken",
+  "61dc203f4f5663fa": "Weckt einen zurückgestellten Thread bei Änderungen an einem verknüpften Pull Request, etwa bei neuen Kommentaren, Commits, Reviews oder Prüfergebnissen.",
+  "487cb8e319034ca3": "Zurückstellen",
   "50b334d6f70f8d11": "Originalaudio",
   "e5b62c3f63ffccc9": "Wenn das Modell Audio unterstützt, wird die Aufnahme angehängt statt transkribiert.",
   "a412efdadf33bfca": "Dieses Modell unterstützt Audio. Du kannst Originalaudio in den Spracheinstellungen aktivieren.",
