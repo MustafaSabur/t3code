@@ -555,12 +555,20 @@ describe("PullRequestSyncReactor", () => {
     }),
   );
 
-  it.effect("dispatches nothing when the host snapshot is unchanged", () =>
+  it.effect("syncs head and queue changes even when the host timestamp stays the same", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(Date.parse(NOW));
+      const state = yield* Ref.make<Partial<PullRequestSummary>>({
+        headSha: "abc123",
+        autoMergeEnabled: true,
+        mergeQueue: { state: "queued", position: 2 },
+      });
       const fixture = yield* makeHarness({
         threads: [makeThread("one", { pullRequests: [makeLink(42)] })],
-        summary: (input) => Effect.succeed(makeSummary(input, { updatedAt: NOW })),
+        summary: (input) =>
+          Ref.get(state).pipe(
+            Effect.map((fields) => makeSummary(input, { updatedAt: NOW, ...fields })),
+          ),
       });
 
       yield* Effect.gen(function* () {
@@ -573,6 +581,32 @@ describe("PullRequestSyncReactor", () => {
         assert.strictEqual((yield* Ref.get(fixture.summaryCalls)).length, 2);
         assert.strictEqual((yield* Ref.get(fixture.stackCalls)).length, 1);
         assert.strictEqual((yield* Ref.get(fixture.syncCommands)).length, 1);
+
+        yield* Ref.set(state, { headSha: "abc123" });
+        yield* sweepAgain(fixture, reactor);
+        assert.strictEqual((yield* Ref.get(fixture.syncCommands)).length, 1);
+        yield* Ref.set(state, { headSha: "def456" });
+        yield* sweepAgain(fixture, reactor);
+        yield* Ref.set(state, {
+          headSha: "def456",
+          autoMergeEnabled: true,
+          mergeQueue: { state: "queued", position: 1 },
+        });
+        yield* sweepAgain(fixture, reactor);
+        yield* Ref.set(state, { headSha: "def456", autoMergeEnabled: false });
+        yield* sweepAgain(fixture, reactor);
+        assert.deepStrictEqual(
+          (yield* Ref.get(fixture.syncCommands)).map(({ snapshot }) => [
+            snapshot.headSha,
+            snapshot.mergeQueue?.position,
+          ]),
+          [
+            ["abc123", 2],
+            ["def456", 2],
+            ["def456", 1],
+            ["def456", undefined],
+          ],
+        );
       }).pipe(Effect.provide(fixture.layer));
     }),
   );

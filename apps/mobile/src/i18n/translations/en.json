@@ -1,4 +1,7 @@
 {
+  "c4d2157f9634d10a": "Wake on PR activity",
+  "61dc203f4f5663fa": "Wake a snoozed thread when a linked pull request changes, including new comments, commits, reviews, or check results.",
+  "487cb8e319034ca3": "Snooze",
   "50b334d6f70f8d11": "Raw audio",
   "e5b62c3f63ffccc9": "Attach a recording instead of transcribing it when the model supports audio.",
   "a412efdadf33bfca": "This model accepts audio. You can turn on raw audio in Voice settings.",

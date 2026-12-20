@@ -1,4 +1,7 @@
 {
+  "c4d2157f9634d10a": "Réveiller en cas d’activité sur une PR",
+  "61dc203f4f5663fa": "Réveille un fil reporté quand une pull request liée change, par exemple lors de nouveaux commentaires, commits, revues ou résultats de vérification.",
+  "487cb8e319034ca3": "Reporter",
   "50b334d6f70f8d11": "Audio brut",
   "e5b62c3f63ffccc9": "Joignez un enregistrement sans le transcrire si le modèle accepte les fichiers audio.",
   "a412efdadf33bfca": "Ce modèle accepte les fichiers audio. Vous pouvez activer l’audio brut dans les paramètres vocaux.",

@@ -1,4 +1,7 @@
 {
+  "c4d2157f9634d10a": "Despertar com atividade no PR",
+  "61dc203f4f5663fa": "Desperta uma thread adiada quando uma pull request vinculada muda, incluindo novos comentários, commits, revisões ou resultados de verificações.",
+  "487cb8e319034ca3": "Adiar",
   "50b334d6f70f8d11": "Áudio original",
   "e5b62c3f63ffccc9": "Anexe a gravação sem transcrevê-la quando o modelo aceitar áudio.",
   "a412efdadf33bfca": "Este modelo aceita áudio. Você pode ativar o áudio original nas configurações de voz.",
